@@ -12,6 +12,10 @@ on:
     branches: [main]
   pull_request:
 
+# Le minimum de droits : ce workflow ne fait que lire le depot.
+permissions:
+  contents: read
+
 jobs:
   test-build:
     runs-on: ubuntu-latest
