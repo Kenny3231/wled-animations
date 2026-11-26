@@ -9,8 +9,10 @@
      - metadonnees completes (la galerie et le hub les affichent)
      - chaque animation rangee dans une et une seule categorie
      - table des durees GIF coherente avec les animations existantes
-     - 20 s de rendu a 25 fps, pour chaque valeur d'option : aucune valeur
-       NaN ni Infinity, aucune exception
+     - 20 s de rendu a 25 fps (un cycle et 2 s sur les grands packs, dont
+       les animations bouclent exactement), pour chaque valeur d'option :
+       aucune valeur NaN ni Infinity, aucune exception
+     - hors 32x8 : chaque animation declare sa duree d'export (`clip`)
      - les animations declarees en boucle exacte reviennent a l'identique
        apres un cycle (sinon le GIF saute au raccord)
      - le moteur reste chargeable dans un navigateur (pas de require)
@@ -105,10 +107,20 @@ function testerPack(geo){
     if(!c) ok(`table des durees GIF coherente (${Object.keys(CLIPS).length} entrees)`);
   }
 
+  /* durees GIF des autres packs : pas de table, chaque animation porte la sienne */
+  if(geo !== '32x8'){
+    const sans = L.ANIMS.filter(a => !a.clip).map(a => a.id);
+    if(sans.length) ko(`sans « clip » (duree d'export GIF) : ${sans.join(', ')}`);
+    else ok("chaque animation declare sa duree d'export");
+  }
+
   /* rendu */
-  const FPS = 25, SECONDES = 20, dt = 1 / FPS;
+  const FPS = 25, dt = 1 / FPS;
   let rendu = 0;
   for(const a of L.ANIMS){
+    // 20 s sur le 32x8 ; ailleurs un cycle entier plus 2 s suffit (et garde
+    // le test sous la minute malgre 32 fois plus de pixels).
+    const SECONDES = geo === '32x8' || !a.clip ? 20 : Math.min(20, a.clip.seconds + 2);
     const variantes = a.opt ? a.opt.values.map(v => ({ [a.opt.key]: v })) : [undefined];
     for(const opts of variantes){
       const label = a.id + (opts ? ` ${JSON.stringify(opts)}` : '');
@@ -126,7 +138,7 @@ function testerPack(geo){
       }
     }
   }
-  if(!rendu) ok(`${SECONDES} s de rendu par animation et par option, aucune valeur invalide`);
+  if(!rendu) ok(`${geo === '32x8' ? '20 s' : 'un cycle + 2 s'} de rendu par animation et par option, aucune valeur invalide`);
 
   /* boucle exacte : une animation qui declare clip.exact doit revenir a
      l'identique apres un cycle, sinon son GIF saute au raccord */
@@ -183,6 +195,116 @@ if(fs.existsSync(HUB)){
   if(!fs.existsSync(retHub) || fs.readFileSync(retHub, 'utf8') !== fs.readFileSync(path.join(PACKS, '32x8', 'retirees.txt'), 'utf8'))
     ko('wled-hub/retirees.txt differe de packs/32x8 — lancer « npm run sync-hub »');
   else ok('liste des retirees embarquee identique a la source');
+}
+
+/* l'emetteur DDP de ddp-studio : decoupage conforme au firmware HUB75 */
+{
+  console.log('\n  DDP (ddp-studio)');
+  const { paquetsDDP, composeur, DDP_MAX } = require(path.join(ROOT, 'tools', 'ddp-studio', 'server.js'));
+  const trame = Buffer.alloc(256 * 64 * 3).map((_, i) => i % 251);
+  const ps = paquetsDDP(trame, 7);
+  const recu = Buffer.alloc(trame.length);
+  let ddp = 0;
+  ps.forEach((p, i) => {
+    const off = p.readUInt32BE(4), n = p.readUInt16BE(8), push = (p[0] & 1) === 1;
+    if((p[0] & 0xc0) !== 0x40 || p[1] !== 7 || n > DDP_MAX || p.length !== 10 + n) ddp++;
+    if(push !== (i === ps.length - 1)) ddp++;
+    p.copy(recu, off, 10);
+  });
+  if(ps.length !== 35) ko(`256x64 : ${ps.length} paquets au lieu de 35`);
+  else if(ddp || !recu.equals(trame)) ko('paquets DDP mal formes ou trame mal reconstruite');
+  else ok("256x64 : 35 paquets, PUSH sur le dernier seulement, trame reconstruite a l'identique");
+  // 32x8 agrandi x8 sur 256x64 : le pixel (1,0) couvre les colonnes 8 a 15 des lignes 0 a 7
+  const b8 = new Float32Array(32 * 8 * 3); b8[3] = 255;
+  const t8 = composeur({ W: 32, H: 8 }, 256, 64, 'centre', 1)(b8, 1);
+  if(t8.length !== 49152 || t8[7 * 3] !== 0 || t8[8 * 3] !== 255 || t8[15 * 3] !== 255 || t8[16 * 3] !== 0 || t8[(7 * 256 + 8) * 3] !== 255)
+    ko('composition 32x8 -> 256x64 incorrecte');
+  else ok('32x8 agrandi x8 sur toute la dalle 256x64');
+  // --gif : deux images de 100 ms, rouge puis verte, lues en boucle
+  const { packGif } = require(path.join(ROOT, 'tools', 'ddp-studio', 'server.js'));
+  const { GIFEncoder } = require('gifenc');
+  const enc = GIFEncoder();
+  for(const index of [0, 1]) enc.writeFrame(new Uint8Array(4).fill(index), 2, 2, { palette: [[255, 0, 0], [0, 255, 0]], delay: 100 });
+  enc.finish();
+  const g = packGif(Buffer.from(enc.bytes()), 'essai.gif').L, inst = g.createInstance('gif');
+  const vus = [0, 0.15, 0.1].map(dt => { const b = inst.step(dt); return b.length + ':' + b[0] + ',' + b[1]; }).join(' ');
+  if(g.W !== 2 || g.H !== 2 || vus !== '12:255,0 12:0,255 12:255,0') ko('lecture GIF incorrecte : ' + vus);
+  else ok('GIF lu au rythme de ses delais, en boucle');
+}
+
+/* Studio GIF : redimensionnement, couleurs, plan IA, format binaire, GIF, dalles */
+{
+  console.log('\n  Studio GIF');
+  const SG = path.join(ROOT, 'studio-gif');
+  const Ops = require(path.join(SG, 'public', 'ops.js'));
+  const dalles = require(path.join(SG, 'lib', 'dalles.js'));
+  const { nettoyerPlan, formatProche } = require(path.join(SG, 'lib', 'ia.js'));
+  const { hoteOk, nomGif } = require(path.join(SG, 'server.js'));
+  const { decodeGIF } = require(path.join(ROOT, 'wled-hub', 'lametric'));
+  const plein = (w, h, c) => { const f = Ops.image(w, h); for(let i = 0; i < w * h; i++) f.data.set(c, i * 4); return f; };
+
+  // 4x1 rouge/rouge/bleu/bleu -> 2x1 : moyenne exacte ; 2x1 -> 4x2 : plus proche voisin
+  const src = plein(4, 1, [255, 0, 0, 255]); src.data.set([0, 0, 255, 255], 8); src.data.set([0, 0, 255, 255], 12);
+  const red = Ops.redimensionner(src, 2, 1), dem = Ops.redimensionner(src, 3, 1), agr = Ops.redimensionner(red, 4, 2);
+  if([...red.data].join() !== '255,0,0,255,0,0,255,255' || dem.data[4] !== 128 || dem.data[6] !== 128 || agr.data[4] !== 255 || agr.data[28] !== 0 || agr.data[30] !== 255)
+    ko('redimensionnement par surface incorrect : ' + [...red.data] + ' / ' + [...dem.data]);
+  else ok('redimensionnement : moyenne par surface en reduction, net en agrandissement');
+
+  const carre = plein(10, 10, [200, 100, 50, 255]), cad = Ops.adapter(carre, 40, 10, { mode: 'contenir', fond: [0, 0, 0] });
+  if(cad.w !== 40 || cad.data[0] !== 0 || cad.data[(15 * 4)] !== 200 || cad.data[(24 * 4)] !== 200 || cad.data[(25 * 4)] !== 0 || cad.data[(14 * 4)] !== 0) ko('adapter « contenir » 10x10 -> 40x10 incorrect');
+  else ok('adapter : 10x10 centre dans 40x10, bandes noires');
+
+  // placement libre : 4x2 a l'echelle 2 decale de 1 LED -> pixels nets, coupe a droite, fond ailleurs
+  const pl = plein(4, 2, [0, 0, 0, 255]); pl.data.set([255, 0, 0, 255], 0);       // pixel (0,0) rouge
+  const p8 = Ops.placer(pl, 8, 4, 2, 1, 0, { fond: [0, 0, 9] });
+  const px = (f, x, y) => f.data[(y * f.w + x) * 4];
+  const p8b = Ops.placer(pl, 8, 4, 0.5, 3, 1, { fond: [0, 0, 9] });
+  if(px(p8, 0, 0) !== 0 || p8.data[2] !== 9 || px(p8, 1, 0) !== 255 || px(p8, 2, 1) !== 255 || px(p8, 3, 0) !== 0 || px(p8, 7, 3) !== 0
+     || px(p8b, 3, 1) !== 64 || p8b.data[(0 * 8 + 3) * 4 + 2] !== 9 || Ops.echelles(480, 270, 256, 64).toutVoir.toFixed(3) !== '0.237')
+    ko('placement libre incorrect');
+  else ok('placement libre : echelle entiere nette, decalage au pixel, reduction moyennee');
+
+  const neutre = Ops.ajuster(carre, { luminosite: 0, contraste: 0, saturation: 0, teinte: 0, gamma: 1 });
+  const gris = Ops.ajuster(carre, { saturation: -1 }), tour = Ops.ajuster(carre, { teinte: 360 });
+  if([...neutre.data].join() !== [...carre.data].join() || gris.data[0] !== gris.data[1] || gris.data[1] !== gris.data[2]
+     || Math.abs(tour.data[0] - 200) > 1 || Math.abs(tour.data[1] - 100) > 1)
+    ko('ajustement des couleurs incorrect');
+  else ok('couleurs : reglages neutres sans effet, desaturation = gris, teinte 360 = identite');
+
+  const proj = { w: 2, h: 1, frames: [0, 1, 2].map(i => ({ data: plein(2, 1, [i * 100, 0, 0, 255]).data, delay: 100 })) };
+  const plan = nettoyerPlan({ explication: 'x', operations: [
+    { op: 'recolorer', images: [0, 99], de: [0, 0, 0], vers: [0, 255, 0], tolerance: 5 }, { op: 'vitesse', facteur: 2 },
+    { op: 'supprimer', images: [2] }, { op: 'pirate', code: 'rm -rf' }, { op: 'ajuster', images: [], gamma: 999 }] }, 3);
+  const apres = Ops.appliquerPlan(proj, plan);
+  if(plan.operations.length !== 4 || plan.operations[0].images.join() !== '0' || plan.operations[3].gamma !== 5
+     || apres.frames.length !== 2 || apres.frames[0].data[1] !== 255 || apres.frames[1].data[1] !== 0 || apres.frames[0].delay !== 50)
+    ko('plan IA mal nettoye ou mal applique : ' + JSON.stringify(plan.operations));
+  else ok('plan IA : operations inconnues ecartees, valeurs bornees, plan applique');
+
+  const bin = Ops.ecrireImagesRGB({ w: 2, h: 1, frames: [{ data: new Uint8ClampedArray([10, 20, 30, 255, 200, 200, 200, 0]), delay: 70 }] }, { host: '192.168.1.5' });
+  const relu = Ops.lireImages(bin);
+  if(relu.meta.host !== '192.168.1.5' || relu.meta.channels !== 3 || [...relu.projet.frames[0].data].join() !== '10,20,30,255,0,0,0,255' || relu.projet.frames[0].delay !== 70)
+    ko('format binaire : aller-retour incorrect');
+  else ok('format binaire : en-tete et pixels relus, transparent pose sur du noir');
+
+  const g = decodeGIF(Buffer.from(Ops.encoderGIF({ w: 2, h: 1, frames: [
+    { data: new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]), delay: 120 }, { data: new Uint8ClampedArray([0, 255, 0, 255, 0, 255, 0, 255]), delay: 40 }] }, require('gifenc'))));
+  if(g.w !== 2 || g.frames.length !== 2 || g.frames[0].delai !== 120 || g.frames[1].delai !== 40 || g.frames[0].rgba[0] !== 255 || g.frames[0].rgba[6] !== 255 || g.frames[1].rgba[1] !== 255)
+    ko('export GIF : relecture incorrecte');
+  else ok('export GIF : couleurs et delais relus a l\'identique');
+
+  const ps = dalles.paquetsDDP(Buffer.alloc(256 * 64 * 3), 3), carte = dalles.carteLED(4, 2, 'serpentine-h');
+  const dn = dalles.paquetsDNRGB(Buffer.alloc(1000 * 3), 2);
+  if(ps.length !== 35 || ps.filter(p => p[0] & 1).length !== 1 || carte.join() !== '0,1,2,3,7,6,5,4' || dn.length !== 3 || dn[2].readUInt16BE(2) !== 960 || dn[2].length !== 4 + 40 * 3)
+    ko('dalles : paquets DDP / DNRGB ou serpentin incorrects');
+  else ok('dalles : 35 paquets DDP, serpentin, trames DNRGB de 480 LED');
+
+  let refus = 0;
+  for(const h of ['8.8.8.8', '192.168.1.300', 'exemple.com', '']) try { dalles.cible({ host: h }); } catch(e){ refus++; }
+  const hotes = ['localhost:8091', '192.168.1.20:8091', 'nas.local', 'pirate.example.com', 'localhost.attaquant.fr'].map(hoteOk).join();
+  if(refus !== 4 || hotes !== 'true,true,true,false,false' || nomGif('../../etc/passwd') !== 'passwd.gif' || nomGif('mon chat!.GIF') !== 'mon chat_.gif' || formatProche(4) !== '4:1' || formatProche(2) !== '16:9')
+    ko('studio : validation des entrees incorrecte (' + refus + ' / ' + hotes + ')');
+  else ok('studio : IP publiques, hotes etrangers et noms de fichiers pieges refuses');
 }
 
 console.log(echecs ? `\n  ${echecs} echec(s)\n` : '\n  Tout est bon\n');

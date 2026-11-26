@@ -1,0 +1,20 @@
+# Studio GIF — Realise par domo-lab31 - Kenny3231
+services:
+  studio-gif:
+    build: .
+    container_name: studio-gif
+    restart: unless-stopped
+    # Cette machine seulement : l'API n'a pas de mot de passe et tient les
+    # cles d'IA. Pour l'ouvrir au reseau local (telephone), remplacer par
+    # "8091:8091" en sachant que tout poste du reseau pourra s'en servir.
+    ports:
+      - "127.0.0.1:8091:8091"
+    mem_limit: 2g
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - studio-gif-data:/data
+
+volumes:
+  studio-gif-data:

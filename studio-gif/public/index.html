@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio GIF</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="entete">
+  <h1>Studio <span>GIF</span></h1>
+  <button type="button" id="btnImporter" class="primaire">Importer</button>
+  <input type="file" id="fichier" accept="image/*,video/*" hidden>
+  <details id="optsImport" class="opts">
+    <summary>Options d'import</summary>
+    <div class="opts-corps">
+      <label>Images/s (vide = d'origine)<input type="number" id="iFps" min="1" max="60" step="1" inputmode="numeric"></label>
+      <label>Début (s)<input type="number" id="iDebut" min="0" step="0.1" inputmode="decimal"></label>
+      <label>Durée (s)<input type="number" id="iDuree" min="0" step="0.1" inputmode="decimal"></label>
+      <label>Taille max (px)<input type="number" id="iMax" min="16" max="1024" step="1" value="512" inputmode="numeric"></label>
+    </div>
+  </details>
+  <span id="progression" class="progression" role="status" aria-live="polite"></span>
+  <div class="pastilles" id="pastilles" aria-label="État des services"></div>
+  <button type="button" id="btnReglages">Réglages</button>
+</header>
+
+<div id="messages" class="messages" role="alert" hidden></div>
+
+<dialog id="dlgReglages" aria-labelledby="titreReglages">
+  <form id="formReglages" class="form-reglages" autocomplete="off">
+    <h2 id="titreReglages">Réglages</h2>
+    <p class="note">Les clés restent côté serveur et ne sont jamais réaffichées. Champ vide = inchangé.</p>
+    <div class="cle">
+      <label>Clé Giphy <span id="stGiphy" class="statut"></span><input type="password" id="kGiphy" autocomplete="new-password"></label>
+      <button type="button" data-efface="giphyKey">Effacer</button>
+    </div>
+    <div class="cle">
+      <label>Clé Anthropic (Claude) <span id="stAnthropic" class="statut"></span><input type="password" id="kAnthropic" autocomplete="new-password"></label>
+      <button type="button" data-efface="anthropicKey">Effacer</button>
+    </div>
+    <div class="cle">
+      <label>Clé Gemini <span id="stGemini" class="statut"></span><input type="password" id="kGemini" autocomplete="new-password"></label>
+      <button type="button" data-efface="geminiKey">Effacer</button>
+    </div>
+    <label>Modèle Claude<input type="text" id="mClaude" spellcheck="false"></label>
+    <label>Modèle Gemini<input type="text" id="mGemini" spellcheck="false"></label>
+    <div class="rangee fin">
+      <button type="button" id="btnFermerReglages">Fermer</button>
+      <button type="submit" class="primaire">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<main class="grille">
+  <!-- ═══ Atelier de cadrage : original | travail | rendu sur la dalle ═══ -->
+  <section class="boite atelier" id="atelier" aria-labelledby="tAtelier">
+    <div class="rangee entre">
+      <h2 id="tAtelier">Atelier de cadrage</h2>
+      <span id="aInfo" class="info"></span>
+    </div>
+    <div class="trois">
+      <figure><figcaption>1 · Original</figcaption><div class="vue"><canvas id="aOrig" aria-label="Original importé"></canvas></div></figure>
+      <figure><figcaption>2 · Travail et cadre de la dalle <small>(glisser le cadre, molette = zoom)</small></figcaption><div class="vue"><canvas id="aTrav" aria-label="Version travaillée avec le cadre de la dalle"></canvas></div></figure>
+      <figure><figcaption id="aTitreRendu">3 · Rendu sur la dalle <small>(glisser l'image)</small></figcaption><div class="vue noire"><canvas id="aRendu" aria-label="Simulation de la dalle LED"></canvas></div></figure>
+    </div>
+    <div class="barre">
+      <label class="inline">Dalle<select id="aDalle"></select></label>
+      <label class="inline">Échelle <output id="aEchV">100 %</output><input type="range" id="aEch" min="5" max="1600" step="1" value="100" class="moyen"></label>
+      <button type="button" id="aToutVoir" title="Toute l'image visible, bandes noires si besoin">Tout voir</button>
+      <button type="button" id="aRemplir" title="Toute la dalle remplie, l'image dépasse">Remplir</button>
+      <button type="button" id="aNet" title="Échelle entière la plus proche : 1 pixel = 1, 2, 3… LED (ou 1/2, 1/3…), contours nets">Net</button>
+      <button type="button" id="aCentrer">Centrer</button>
+    </div>
+    <div class="barre">
+      <span class="info">Position (LED)</span>
+      <button type="button" data-pousse="0,-1" aria-label="Monter d'une LED">↑</button>
+      <button type="button" data-pousse="0,1" aria-label="Descendre d'une LED">↓</button>
+      <button type="button" data-pousse="-1,0" aria-label="Décaler d'une LED à gauche">←</button>
+      <button type="button" data-pousse="1,0" aria-label="Décaler d'une LED à droite">→</button>
+      <label class="inline">X<input type="number" id="aX" step="1" class="court"></label>
+      <label class="inline">Y<input type="number" id="aY" step="1" class="court"></label>
+      <button type="button" id="aLecture" aria-pressed="false">Lecture</button>
+      <button type="button" id="aEnvoyer" class="primaire" title="Joue le travail, ainsi cadré, sur la dalle choisie">Envoyer le travail</button>
+      <button type="button" id="aEnvoyerOrig" title="Joue l'original avec le même cadrage, pour comparer">Envoyer l'original</button>
+      <button type="button" id="aStop">Stop</button>
+      <button type="button" id="aAppliquer" title="Le projet devient l'image de la dalle (annulable)">Appliquer au projet</button>
+    </div>
+  </section>
+
+  <!-- ═══ Giphy ═══ -->
+  <aside class="boite" id="panGiphy" aria-label="Recherche Giphy">
+    <h2>Giphy</h2>
+    <form id="gForm" class="rangee">
+      <label class="grand">Recherche<input type="search" id="gQ" placeholder="chat, feu, pixel…"></label>
+      <button type="submit">Chercher</button>
+    </form>
+    <p id="gInfo" class="note"></p>
+    <div id="gGrille" class="gifs"></div>
+    <button type="button" id="gPlus" hidden>Plus</button>
+    <p class="giphy-mention">Powered by GIPHY</p>
+  </aside>
+
+  <!-- ═══ Éditeur ═══ -->
+  <section class="centre" aria-label="Éditeur">
+    <div class="boite">
+      <div class="barre" id="barreOutils" role="toolbar" aria-label="Outils">
+        <button type="button" data-outil="crayon" aria-pressed="true" title="Crayon">Crayon</button>
+        <button type="button" data-outil="gomme" aria-pressed="false" title="Gomme (rend transparent)">Gomme</button>
+        <button type="button" data-outil="pipette" aria-pressed="false" title="Pipette">Pipette</button>
+        <button type="button" data-outil="pot" aria-pressed="false" title="Pot de peinture">Pot</button>
+        <button type="button" data-outil="selection" aria-pressed="false" title="Sélection rectangle">Sélection</button>
+        <label class="inline">Couleur<input type="color" id="cCouleur" value="#ffffff"></label>
+        <label class="inline">Pinceau <output id="cTailleV">1</output><input type="range" id="cTaille" min="1" max="8" step="1" value="1"></label>
+        <button type="button" id="bRecadrer" title="Recadrer tout le projet sur la sélection">Recadrer</button>
+      </div>
+      <div class="barre">
+        <button type="button" id="bAnnuler" title="Annuler (Ctrl+Z)">Annuler</button>
+        <button type="button" id="bRetablir" title="Rétablir (Ctrl+Y)">Rétablir</button>
+        <button type="button" id="bLecture" aria-pressed="false">Lecture</button>
+        <button type="button" id="bAvant" aria-pressed="false" title="Voir l'original importé à la même position">Avant / Après : Après</button>
+        <button type="button" id="bZoomAuto" title="Zoom automatique">Zoom auto</button>
+        <span id="zoomInfo" class="info"></span>
+      </div>
+      <div class="cadre" id="cadre">
+        <p id="vide" class="note">Importe un GIF, une vidéo ou une image, ou cherche sur Giphy.</p>
+        <div class="toile" id="toile" hidden>
+          <canvas id="cvs" aria-label="Image courante"></canvas>
+          <div id="selRect" class="sel-rect" hidden></div>
+        </div>
+      </div>
+      <p id="infoPos" class="info mono" aria-live="off">&nbsp;</p>
+    </div>
+
+    <div class="boite">
+      <div class="rangee entre">
+        <h2>Images</h2>
+        <span id="friseInfo" class="info"></span>
+      </div>
+      <div class="frise" id="frise" role="group" aria-label="Frise des images"></div>
+      <div class="barre">
+        <button type="button" id="fDup">Dupliquer</button>
+        <button type="button" id="fSuppr">Supprimer</button>
+        <button type="button" id="fGauche" aria-label="Déplacer vers la gauche">←</button>
+        <button type="button" id="fDroite" aria-label="Déplacer vers la droite">→</button>
+        <button type="button" id="fInverser">Inverser</button>
+        <button type="button" id="fAllerRetour">Aller-retour</button>
+        <button type="button" id="fGarder">Garder la sélection</button>
+        <label class="inline">Délai (ms)<input type="number" id="fDelai" min="20" max="10000" step="10" value="100" class="court"></label>
+        <label class="inline"><input type="checkbox" id="fDelaiTous"> toutes</label>
+        <button type="button" id="fDelaiOk">Appliquer le délai</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ Onglets ═══ -->
+  <aside class="boite droite" aria-label="Outils">
+    <div class="onglets" id="onglets" role="tablist">
+      <button type="button" role="tab" data-onglet="couleurs" aria-selected="true" aria-controls="pan-couleurs">Couleurs</button>
+      <button type="button" role="tab" data-onglet="taille" aria-selected="false" aria-controls="pan-taille">Taille</button>
+      <button type="button" role="tab" data-onglet="ia" aria-selected="false" aria-controls="pan-ia">IA</button>
+      <button type="button" role="tab" data-onglet="dalles" aria-selected="false" aria-controls="pan-dalles">Dalles</button>
+      <button type="button" role="tab" data-onglet="biblio" aria-selected="false" aria-controls="pan-biblio">Bibliothèque</button>
+    </div>
+
+    <!-- Couleurs -->
+    <section id="pan-couleurs" role="tabpanel" data-panneau="couleurs">
+      <label>Portée
+        <select id="cPortee">
+          <option value="courante">Image courante</option>
+          <option value="selection">Sélection</option>
+          <option value="toutes">Toutes les images</option>
+        </select>
+      </label>
+      <h3>Réglages</h3>
+      <label>Luminosité <output></output><input type="range" class="curseur" id="cLum" min="-100" max="100" step="1" value="0"></label>
+      <label>Contraste <output></output><input type="range" class="curseur" id="cCon" min="-100" max="100" step="1" value="0"></label>
+      <label>Saturation <output></output><input type="range" class="curseur" id="cSat" min="-100" max="100" step="1" value="0"></label>
+      <label>Teinte <output></output><input type="range" class="curseur" id="cTeinte" min="-180" max="180" step="1" value="0"></label>
+      <label>Gamma <output></output><input type="range" class="curseur" id="cGamma" min="0.2" max="3" step="0.05" value="1"></label>
+      <div class="rangee">
+        <button type="button" id="cAppliquer" class="primaire">Appliquer</button>
+        <button type="button" id="cReinit">Réinitialiser</button>
+      </div>
+      <h3>Recolorer</h3>
+      <div class="rangee">
+        <label class="inline">De<input type="color" id="rDe" value="#000000"></label>
+        <button type="button" id="rPipette" aria-pressed="false">Prélever sur l'image</button>
+        <label class="inline">Vers<input type="color" id="rVers" value="#ff0000"></label>
+      </div>
+      <label>Tolérance <output></output><input type="range" class="curseur" id="rTol" min="0" max="200" step="1" value="40"></label>
+      <button type="button" id="rAppliquer" class="primaire">Appliquer la recoloration</button>
+    </section>
+
+    <!-- Taille -->
+    <section id="pan-taille" role="tabpanel" data-panneau="taille" hidden>
+      <label>Préréglage<select id="tPreset"></select></label>
+      <div class="rangee">
+        <label>Largeur<input type="number" id="tW" min="1" max="1024" value="128"></label>
+        <label>Hauteur<input type="number" id="tH" min="1" max="1024" value="64"></label>
+      </div>
+      <label>Mode
+        <select id="tMode">
+          <option value="contenir">Contenir (bandes)</option>
+          <option value="couvrir">Couvrir (rogné)</option>
+          <option value="etirer">Étirer</option>
+        </select>
+      </label>
+      <label class="inline"><input type="checkbox" id="tZone" disabled> Utiliser la sélection rectangle comme zone</label>
+      <div class="rangee">
+        <label>Alignement horizontal
+          <select id="tAx"><option value="0">Gauche</option><option value="0.5" selected>Centre</option><option value="1">Droite</option></select>
+        </label>
+        <label>Alignement vertical
+          <select id="tAy"><option value="0">Haut</option><option value="0.5" selected>Centre</option><option value="1">Bas</option></select>
+        </label>
+      </div>
+      <label class="inline">Couleur de fond<input type="color" id="tFond" value="#000000"></label>
+      <h3>Aperçu à la taille cible</h3>
+      <div class="cadre-mini"><canvas id="tApercu" aria-label="Aperçu à la taille cible"></canvas></div>
+      <button type="button" id="tAppliquer" class="primaire">Appliquer la taille</button>
+      <h3>Fond généré (Gemini)</h3>
+      <button type="button" id="tIA">Remplir les bords avec l'IA (Gemini)</button>
+      <div id="tPlaqueBloc" hidden>
+        <div class="cadre-mini"><canvas id="tPlaque" aria-label="Plaque de fond"></canvas></div>
+        <button type="button" id="tPlaqueRetirer">Retirer la plaque</button>
+      </div>
+      <p id="tInfo" class="note"></p>
+    </section>
+
+    <!-- IA -->
+    <section id="pan-ia" role="tabpanel" data-panneau="ia" hidden>
+      <label>Consigne<textarea id="iConsigne" rows="4" placeholder="Ex. : rends les couleurs plus chaudes et garde les 20 premières images"></textarea></label>
+      <label>Portée pour Gemini
+        <select id="iPortee"><option value="courante">Image courante</option><option value="selection">Sélection</option></select>
+      </label>
+      <div class="rangee">
+        <button type="button" id="iClaude" class="primaire">Claude (plan)</button>
+        <button type="button" id="iGemini">Gemini (image)</button>
+        <button type="button" id="iAnnuler" hidden>Annuler</button>
+      </div>
+      <p id="iProg" class="note" role="status"></p>
+      <div id="iResultat" hidden>
+        <p id="iExplication"></p>
+        <ul id="iOps" class="ops"></ul>
+        <div class="avap">
+          <figure><figcaption>Avant</figcaption><canvas id="iAvant" aria-label="Avant"></canvas></figure>
+          <figure><figcaption>Après</figcaption><canvas id="iApres" aria-label="Après"></canvas></figure>
+        </div>
+        <div class="rangee">
+          <button type="button" id="iAccepter" class="primaire">Accepter</button>
+          <button type="button" id="iRejeter">Rejeter</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dalles -->
+    <section id="pan-dalles" role="tabpanel" data-panneau="dalles" hidden>
+      <div class="rangee">
+        <button type="button" id="dToutOriginal">Original → toutes</button>
+        <button type="button" id="dToutEdite">Édité → toutes</button>
+        <button type="button" id="dToutStop">Stop toutes</button>
+      </div>
+      <p id="dEtatServeur" class="note"></p>
+      <div id="dListe"></div>
+      <details class="opts" id="dDetails">
+        <summary id="dTitreForm">Ajouter une dalle</summary>
+        <form id="dForm" class="form-dalle" autocomplete="off">
+          <label>Nom<input type="text" id="dNom" maxlength="40"></label>
+          <div class="rangee">
+            <label class="grand">Adresse IP<input type="text" id="dIp" inputmode="decimal" placeholder="192.168.x.x" required></label>
+            <label>Port<input type="number" id="dPort" min="1" max="65535" value="4048" class="court"></label>
+          </div>
+          <label>Protocole
+            <select id="dProto">
+              <option value="ddp">DDP – firmware HUB75</option>
+              <option value="wled">WLED – DNRGB</option>
+            </select>
+          </label>
+          <div class="rangee">
+            <label>Largeur<input type="number" id="dW" min="1" max="1024" value="128" class="court"></label>
+            <label>Hauteur<input type="number" id="dH" min="1" max="1024" value="64" class="court"></label>
+          </div>
+          <label>Mapping (WLED)
+            <select id="dMapping" disabled>
+              <option value="serpentine-h">Serpentin horizontal</option>
+              <option value="serpentine-v">Serpentin vertical</option>
+              <option value="lignes-h">Lignes horizontales</option>
+              <option value="lignes-v">Lignes verticales</option>
+            </select>
+          </label>
+          <div class="rangee">
+            <label class="inline"><input type="checkbox" id="dFlipX"> Miroir X</label>
+            <label class="inline"><input type="checkbox" id="dFlipY"> Miroir Y</label>
+          </div>
+          <div class="rangee">
+            <label>Gamma<input type="number" id="dGamma" min="0.5" max="4" step="0.1" value="2.2" class="court"></label>
+            <label>Luminosité (%)<input type="number" id="dLum" min="1" max="100" step="1" value="60" class="court"></label>
+          </div>
+          <div class="rangee">
+            <button type="submit" class="primaire" id="dOk">Ajouter</button>
+            <button type="button" id="dAnnulerEdition" hidden>Annuler</button>
+          </div>
+        </form>
+      </details>
+    </section>
+
+    <!-- Bibliothèque -->
+    <section id="pan-biblio" role="tabpanel" data-panneau="biblio" hidden>
+      <div class="rangee">
+        <label class="grand">Nom<input type="text" id="bNom" maxlength="60" placeholder="mon-animation"></label>
+        <button type="button" id="bSauver" class="primaire">Sauvegarder</button>
+      </div>
+      <div class="rangee">
+        <button type="button" id="bTelecharger">Télécharger le GIF</button>
+        <button type="button" id="bActualiser">Actualiser</button>
+      </div>
+      <ul id="bListe" class="biblio"></ul>
+    </section>
+  </aside>
+</main>
+
+<footer class="pied">Studio GIF · Réalisé par domo-lab31 - Kenny3231 · Powered by GIPHY</footer>
+
+<script src="ops.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
