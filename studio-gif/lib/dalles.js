@@ -79,9 +79,14 @@ function paquetsDNRGB(phys, delaiS){
    active : il recoit nos images (live: true) mais ne les montre pas.
    Envoyer, c'est vouloir voir : on la coupe. Sans WLED, la requete
    echoue en silence.                                                    */
-function reprendreWLED(host){
-  fetch(`http://${host}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+function reprendreWLED(f){
+  fetch(`http://${f.host}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: '{"lor":0}', signal: AbortSignal.timeout(1500) }).catch(() => {});
+  // Une dalle reglee a la mauvaise taille donne des images decalees et repliees : on le signale.
+  fetch(`http://${f.host}/json/info`, { signal: AbortSignal.timeout(1500) }).then(r => r.json()).then(j => {
+    const m = j && j.leds && j.leds.matrix;
+    if(m && (m.w !== f.w || m.h !== f.h)) f.avertissement = `la dalle annonce ${m.w}×${m.h}, la lecture est en ${f.w}×${f.h}`;
+  }).catch(() => {});
 }
 
 /* ═══ FLUX : une lecture par dalle (ip:port) ══════════════════════════ */
@@ -98,9 +103,9 @@ function jouer(meta, pixels){
   if(!(W >= 1 && W <= 1024 && H >= 1 && H <= 512)) throw new Error('taille de dalle invalide');
   if(c.protocole === 'wled' && W * H > 65535) throw new Error('WLED : 65 535 LED au plus (index DNRGB sur 16 bits)');
   if(!flux.has(c.cle) && flux.size >= 16) throw new Error('16 dalles en lecture au plus : en arreter une');
-  reprendreWLED(c.host);                           // IP deja verifiee privee par cible()
   if(meta.channels !== 3 || !(n >= 1) || pixels.length !== W * H * 3 * n) throw new Error('images RGB attendues a la taille de la dalle');
-  arreter(c.cle, false);
+  // Une seule lecture par dalle : deux flux vers la meme IP (DDP + WLED, deux ports) se melangent sur les LED.
+  for(const g of [...flux.values()]) if(g.host === c.host) arreter(g.cle, false);
 
   const gamma = nombre(meta.gamma, 1, 3, c.protocole === 'ddp' ? 2.2 : 1);
   const lut = new Uint8Array(256);
@@ -116,6 +121,7 @@ function jouer(meta, pixels){
     sock: dgram.createSocket('udp4'), pret: false, fini: false, timer: null };
   // Dalle eteinte : un socket connecte recoit ECONNREFUSED ; sans ce
   // gestionnaire l'erreur arreterait tout le serveur.
+  reprendreWLED(f);                                // IP deja verifiee privee par cible()
   f.sock.on('error', () => {
     f.erreurs++;
     if(!f.pret && !f.fini){ arreter(c.cle, false); try { f.sock.close(); } catch(e){} }   // connect() rate : pas de dalle fantome
@@ -176,7 +182,7 @@ function toutArreter(){ for(const cle of [...flux.keys()]) arreter(cle, true); }
 
 function etat(){
   return [...flux.values()].map(f => ({ cle: f.cle, host: f.host, port: f.port, protocole: f.protocole, w: f.w, h: f.h, n: f.n,
-    etiquette: f.etiquette, lumiere: f.lumiere, images: f.images, erreurs: f.erreurs, secondes: Math.round((Date.now() - f.debut) / 1000) }));
+    etiquette: f.etiquette, avertissement: f.avertissement || '', lumiere: f.lumiere, images: f.images, erreurs: f.erreurs, secondes: Math.round((Date.now() - f.debut) / 1000) }));
 }
 
 module.exports = { cible, paquetsDDP, carteLED, paquetsDNRGB, jouer, arreter, lumiere, toutArreter, etat, DDP_MAX };

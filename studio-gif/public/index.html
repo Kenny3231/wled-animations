@@ -5,287 +5,146 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Studio GIF</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3'%3E%3Crect width='3' height='3' fill='%23000'/%3E%3Cg fill='%23ff6a3d'%3E%3Ccircle cx='.5' cy='.5' r='.35'/%3E%3Ccircle cx='1.5' cy='.5' r='.35'/%3E%3Ccircle cx='2.5' cy='.5' r='.35'/%3E%3Ccircle cx='.5' cy='1.5' r='.35'/%3E%3Ccircle cx='1.5' cy='1.5' r='.35'/%3E%3Ccircle cx='2.5' cy='1.5' r='.35'/%3E%3Ccircle cx='.5' cy='2.5' r='.35'/%3E%3Ccircle cx='1.5' cy='2.5' r='.35'/%3E%3Ccircle cx='2.5' cy='2.5' r='.35'/%3E%3C/g%3E%3C/svg%3E">
 </head>
 <body>
-<header class="entete">
-  <h1>Studio <span>GIF</span></h1>
-  <button type="button" id="btnImporter" class="primaire">Importer</button>
-  <input type="file" id="fichier" accept="image/*,video/*" hidden>
-  <details id="optsImport" class="opts">
-    <summary>Options d'import</summary>
-    <div class="opts-corps">
-      <label>Images/s (vide = d'origine)<input type="number" id="iFps" min="1" max="60" step="1" inputmode="numeric"></label>
-      <label>Début (s)<input type="number" id="iDebut" min="0" step="0.1" inputmode="decimal"></label>
-      <label>Durée (s)<input type="number" id="iDuree" min="0" step="0.1" inputmode="decimal"></label>
-      <label>Taille max (px)<input type="number" id="iMax" min="16" max="1024" step="1" value="512" inputmode="numeric"></label>
-    </div>
-  </details>
+<!-- Icones : Lucide (lucide.dev), licence ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" hidden>
+  <symbol id="i-images" viewBox="0 0 24 24"><path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/><circle cx="12" cy="8" r="2"/><rect width="16" height="16" x="6" y="2" rx="2"/></symbol>
+  <symbol id="i-pinceau" viewBox="0 0 24 24"><path d="m14.622 17.897-10.68-2.913"/><path d="M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z"/><path d="M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+  <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-crayon" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-gomme" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+  <symbol id="i-pipette" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></symbol>
+  <symbol id="i-pot" viewBox="0 0 24 24"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></symbol>
+  <symbol id="i-selection" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></symbol>
+  <symbol id="i-recadrer" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></symbol>
+  <symbol id="i-annuler" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+  <symbol id="i-retablir" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></symbol>
+  <symbol id="i-avant" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-zplus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/></symbol>
+  <symbol id="i-zmoins" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></symbol>
+  <symbol id="i-ajuster" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></symbol>
+  <symbol id="i-copie" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-corbeille" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+  <symbol id="i-gauche" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-droite" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-haut" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-inverser" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+  <symbol id="i-boucle" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-ciseaux" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
+  <symbol id="i-horloge" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></symbol>
+  <symbol id="i-taille" viewBox="0 0 24 24"><path d="M21 3 9 15"/><path d="M12 3H3v18h18v-9"/><path d="M16 3h5v5"/><path d="M14 15H9v-5"/></symbol>
+  <symbol id="i-ia" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
+  <symbol id="i-dalle" viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></symbol>
+  <symbol id="i-grille" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-centrer" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4"/><path d="M6 12H2"/><path d="M12 6V2"/><path d="M12 22v-4"/></symbol>
+  <symbol id="i-toutvoir" viewBox="0 0 24 24"><path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8"/><path d="M9 19.8V15m0 0H4.2M9 15l-6 6"/><path d="M15 4.2V9m0 0h4.8M15 9l6-6"/><path d="M9 4.2V9m0 0H4.2M9 9 3 3"/></symbol>
+  <symbol id="i-remplir" viewBox="0 0 24 24"><path d="m21 21-6-6m6 6v-4.8m0 4.8h-4.8"/><path d="M3 16.2V21m0 0h4.8M3 21l6-6"/><path d="M21 7.8V3m0 0h-4.8M21 3l-6 6"/><path d="M3 7.8V3m0 0h4.8M3 3l6 6"/></symbol>
+  <symbol id="i-pleinecran" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-quitter" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-envoyer" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-chercher" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-lien" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-dossier" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-rafraichir" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-cle" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></symbol>
+  <symbol id="i-soleil" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+</svg>
+
+<header class="app-barre">
+  <div class="marque"><span class="logo" aria-hidden="true"></span>Studio <b>GIF</b></div>
+  <nav class="espaces" role="tablist" aria-label="Espaces de travail">
+    <button type="button" role="tab" data-espace="biblio" aria-selected="false"><svg class="ic"><use href="#i-images"/></svg>Bibliothèque</button>
+    <button type="button" role="tab" data-espace="studio" aria-selected="true"><svg class="ic"><use href="#i-pinceau"/></svg>Studio</button>
+  </nav>
+  <div class="projet">
+    <input type="text" id="bNom" maxlength="60" placeholder="sans-titre" aria-label="Nom du projet" spellcheck="false">
+    <button type="button" id="bSauver" class="ib" title="Sauvegarder dans la bibliothèque" aria-label="Sauvegarder dans la bibliothèque"><svg class="ic"><use href="#i-save"/></svg></button>
+    <button type="button" id="bTelecharger" class="ib" title="Télécharger le GIF" aria-label="Télécharger le GIF"><svg class="ic"><use href="#i-download"/></svg></button>
+  </div>
   <span id="progression" class="progression" role="status" aria-live="polite"></span>
   <div class="pastilles" id="pastilles" aria-label="État des services"></div>
-  <button type="button" id="btnReglages">Réglages</button>
+  <button type="button" id="btnImporter" class="primaire"><svg class="ic"><use href="#i-upload"/></svg>Importer</button>
+  <input type="file" id="fichier" accept="image/*,video/*" hidden>
+  <button type="button" id="btnReglages" class="ib" title="Réglages" aria-label="Réglages"><svg class="ic"><use href="#i-reglages"/></svg></button>
 </header>
 
 <div id="messages" class="messages" role="alert" hidden></div>
 
+<!-- ═══ Réglages : clés, dalles, import ═══ -->
 <dialog id="dlgReglages" aria-labelledby="titreReglages">
-  <form id="formReglages" class="form-reglages" autocomplete="off">
+  <div class="dlg-tete">
     <h2 id="titreReglages">Réglages</h2>
-    <p class="note">Les clés restent côté serveur et ne sont jamais réaffichées. Champ vide = inchangé.</p>
-    <div class="cle">
-      <label>Clé Giphy <span id="stGiphy" class="statut"></span><input type="password" id="kGiphy" autocomplete="new-password"></label>
-      <button type="button" data-efface="giphyKey">Effacer</button>
-    </div>
-    <div class="cle">
-      <label>Clé Anthropic (Claude) <span id="stAnthropic" class="statut"></span><input type="password" id="kAnthropic" autocomplete="new-password"></label>
-      <button type="button" data-efface="anthropicKey">Effacer</button>
-    </div>
-    <div class="cle">
-      <label>Clé Gemini <span id="stGemini" class="statut"></span><input type="password" id="kGemini" autocomplete="new-password"></label>
-      <button type="button" data-efface="geminiKey">Effacer</button>
-    </div>
-    <label>Modèle Claude<input type="text" id="mClaude" spellcheck="false"></label>
-    <label>Modèle Gemini<input type="text" id="mGemini" spellcheck="false"></label>
-    <div class="rangee fin">
-      <button type="button" id="btnFermerReglages">Fermer</button>
-      <button type="submit" class="primaire">Enregistrer</button>
-    </div>
-  </form>
-</dialog>
+    <button type="button" id="btnFermerReglages" class="ib" title="Fermer" aria-label="Fermer"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="dlg-corps">
+    <nav class="dlg-nav" role="tablist" aria-label="Rubriques des réglages">
+      <button type="button" role="tab" data-rtab="cles" aria-selected="true"><svg class="ic"><use href="#i-cle"/></svg>Clés et modèles</button>
+      <button type="button" role="tab" data-rtab="dalles" aria-selected="false"><svg class="ic"><use href="#i-dalle"/></svg>Dalles</button>
+      <button type="button" role="tab" data-rtab="import" aria-selected="false"><svg class="ic"><use href="#i-upload"/></svg>Import</button>
+    </nav>
 
-<main class="grille">
-  <!-- ═══ Atelier de cadrage : original | travail | rendu sur la dalle ═══ -->
-  <section class="boite atelier" id="atelier" aria-labelledby="tAtelier">
-    <div class="rangee entre">
-      <h2 id="tAtelier">Atelier de cadrage</h2>
-      <span id="aInfo" class="info"></span>
-    </div>
-    <div class="trois">
-      <figure><figcaption>1 · Original</figcaption><div class="vue"><canvas id="aOrig" aria-label="Original importé"></canvas></div></figure>
-      <figure><figcaption>2 · Travail et cadre de la dalle <small>(glisser le cadre, molette = zoom)</small></figcaption><div class="vue"><canvas id="aTrav" aria-label="Version travaillée avec le cadre de la dalle"></canvas></div></figure>
-      <figure><figcaption id="aTitreRendu">3 · Rendu sur la dalle <small>(glisser l'image)</small></figcaption><div class="vue noire"><canvas id="aRendu" aria-label="Simulation de la dalle LED"></canvas></div></figure>
-    </div>
-    <div class="barre">
-      <label class="inline">Dalle<select id="aDalle"></select></label>
-      <label class="inline">Échelle <output id="aEchV">100 %</output><input type="range" id="aEch" min="5" max="1600" step="1" value="100" class="moyen"></label>
-      <button type="button" id="aToutVoir" title="Toute l'image visible, bandes noires si besoin">Tout voir</button>
-      <button type="button" id="aRemplir" title="Toute la dalle remplie, l'image dépasse">Remplir</button>
-      <button type="button" id="aNet" title="Échelle entière la plus proche : 1 pixel = 1, 2, 3… LED (ou 1/2, 1/3…), contours nets">Net</button>
-      <button type="button" id="aCentrer">Centrer</button>
-    </div>
-    <div class="barre">
-      <span class="info">Position (LED)</span>
-      <button type="button" data-pousse="0,-1" aria-label="Monter d'une LED">↑</button>
-      <button type="button" data-pousse="0,1" aria-label="Descendre d'une LED">↓</button>
-      <button type="button" data-pousse="-1,0" aria-label="Décaler d'une LED à gauche">←</button>
-      <button type="button" data-pousse="1,0" aria-label="Décaler d'une LED à droite">→</button>
-      <label class="inline">X<input type="number" id="aX" step="1" class="court"></label>
-      <label class="inline">Y<input type="number" id="aY" step="1" class="court"></label>
-      <button type="button" id="aLecture" aria-pressed="false">Lecture</button>
-      <button type="button" id="aEnvoyer" class="primaire" title="Joue le travail, ainsi cadré, sur la dalle choisie">Envoyer le travail</button>
-      <button type="button" id="aEnvoyerOrig" title="Joue l'original avec le même cadrage, pour comparer">Envoyer l'original</button>
-      <button type="button" id="aStop">Stop</button>
-      <button type="button" id="aAppliquer" title="Le projet devient l'image de la dalle (annulable)">Appliquer au projet</button>
-    </div>
-  </section>
-
-  <!-- ═══ Giphy ═══ -->
-  <aside class="boite" id="panGiphy" aria-label="Recherche Giphy">
-    <h2>Giphy</h2>
-    <form id="gForm" class="rangee">
-      <label class="grand">Recherche<input type="search" id="gQ" placeholder="chat, feu, pixel…"></label>
-      <button type="submit">Chercher</button>
-    </form>
-    <p id="gInfo" class="note"></p>
-    <div id="gGrille" class="gifs"></div>
-    <button type="button" id="gPlus" hidden>Plus</button>
-    <p class="giphy-mention">Powered by GIPHY</p>
-  </aside>
-
-  <!-- ═══ Éditeur ═══ -->
-  <section class="centre" aria-label="Éditeur">
-    <div class="boite">
-      <div class="barre" id="barreOutils" role="toolbar" aria-label="Outils">
-        <button type="button" data-outil="crayon" aria-pressed="true" title="Crayon">Crayon</button>
-        <button type="button" data-outil="gomme" aria-pressed="false" title="Gomme (rend transparent)">Gomme</button>
-        <button type="button" data-outil="pipette" aria-pressed="false" title="Pipette">Pipette</button>
-        <button type="button" data-outil="pot" aria-pressed="false" title="Pot de peinture">Pot</button>
-        <button type="button" data-outil="selection" aria-pressed="false" title="Sélection rectangle">Sélection</button>
-        <label class="inline">Couleur<input type="color" id="cCouleur" value="#ffffff"></label>
-        <label class="inline">Pinceau <output id="cTailleV">1</output><input type="range" id="cTaille" min="1" max="8" step="1" value="1"></label>
-        <button type="button" id="bRecadrer" title="Recadrer tout le projet sur la sélection">Recadrer</button>
-      </div>
-      <div class="barre">
-        <button type="button" id="bAnnuler" title="Annuler (Ctrl+Z)">Annuler</button>
-        <button type="button" id="bRetablir" title="Rétablir (Ctrl+Y)">Rétablir</button>
-        <button type="button" id="bLecture" aria-pressed="false">Lecture</button>
-        <button type="button" id="bAvant" aria-pressed="false" title="Voir l'original importé à la même position">Avant / Après : Après</button>
-        <button type="button" id="bZoomAuto" title="Zoom automatique">Zoom auto</button>
-        <span id="zoomInfo" class="info"></span>
-      </div>
-      <div class="cadre" id="cadre">
-        <p id="vide" class="note">Importe un GIF, une vidéo ou une image, ou cherche sur Giphy.</p>
-        <div class="toile" id="toile" hidden>
-          <canvas id="cvs" aria-label="Image courante"></canvas>
-          <div id="selRect" class="sel-rect" hidden></div>
+    <section data-rpanneau="cles" role="tabpanel">
+      <form id="formReglages" class="form-reglages" autocomplete="off">
+        <p class="note">Les clés restent côté serveur et ne sont jamais réaffichées. Champ vide = inchangé.</p>
+        <div class="cle">
+          <label>Clé Giphy <span id="stGiphy" class="statut"></span><input type="password" id="kGiphy" autocomplete="new-password"></label>
+          <button type="button" data-efface="giphyKey">Effacer</button>
         </div>
-      </div>
-      <p id="infoPos" class="info mono" aria-live="off">&nbsp;</p>
-      <figure id="eRenduBoite" class="sous-editeur" hidden>
-        <figcaption id="eTitreRendu">Rendu sur la dalle</figcaption>
-        <div class="vue noire basse"><canvas id="eRendu" aria-label="Rendu de la dalle pour l'image en cours de retouche"></canvas></div>
-      </figure>
-    </div>
-
-    <div class="boite">
-      <div class="rangee entre">
-        <h2>Images</h2>
-        <span id="friseInfo" class="info"></span>
-      </div>
-      <div class="frise" id="frise" role="group" aria-label="Frise des images"></div>
-      <div class="barre">
-        <button type="button" id="fDup">Dupliquer</button>
-        <button type="button" id="fSuppr">Supprimer</button>
-        <button type="button" id="fGauche" aria-label="Déplacer vers la gauche">←</button>
-        <button type="button" id="fDroite" aria-label="Déplacer vers la droite">→</button>
-        <button type="button" id="fInverser">Inverser</button>
-        <button type="button" id="fAllerRetour">Aller-retour</button>
-        <button type="button" id="fGarder">Garder la sélection</button>
-        <label class="inline">Délai (ms)<input type="number" id="fDelai" min="20" max="10000" step="10" value="100" class="court"></label>
-        <label class="inline"><input type="checkbox" id="fDelaiTous"> toutes</label>
-        <button type="button" id="fDelaiOk">Appliquer le délai</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══ Onglets ═══ -->
-  <aside class="boite droite" aria-label="Outils">
-    <div class="onglets" id="onglets" role="tablist">
-      <button type="button" role="tab" data-onglet="couleurs" aria-selected="true" aria-controls="pan-couleurs">Couleurs</button>
-      <button type="button" role="tab" data-onglet="taille" aria-selected="false" aria-controls="pan-taille">Taille</button>
-      <button type="button" role="tab" data-onglet="ia" aria-selected="false" aria-controls="pan-ia">IA</button>
-      <button type="button" role="tab" data-onglet="dalles" aria-selected="false" aria-controls="pan-dalles">Dalles</button>
-      <button type="button" role="tab" data-onglet="biblio" aria-selected="false" aria-controls="pan-biblio">Bibliothèque</button>
-    </div>
-
-    <!-- Couleurs -->
-    <section id="pan-couleurs" role="tabpanel" data-panneau="couleurs">
-      <label>Portée
-        <select id="cPortee">
-          <option value="courante">Image courante</option>
-          <option value="selection">Sélection</option>
-          <option value="toutes">Toutes les images</option>
-        </select>
-      </label>
-      <h3>Réglages</h3>
-      <label>Luminosité <output></output><input type="range" class="curseur" id="cLum" min="-100" max="100" step="1" value="0"></label>
-      <label>Contraste <output></output><input type="range" class="curseur" id="cCon" min="-100" max="100" step="1" value="0"></label>
-      <label>Saturation <output></output><input type="range" class="curseur" id="cSat" min="-100" max="100" step="1" value="0"></label>
-      <label>Teinte <output></output><input type="range" class="curseur" id="cTeinte" min="-180" max="180" step="1" value="0"></label>
-      <label>Gamma <output></output><input type="range" class="curseur" id="cGamma" min="0.2" max="3" step="0.05" value="1"></label>
-      <div class="rangee">
-        <button type="button" id="cAppliquer" class="primaire">Appliquer</button>
-        <button type="button" id="cReinit">Réinitialiser</button>
-      </div>
-      <h3>Recolorer</h3>
-      <div class="rangee">
-        <label class="inline">De<input type="color" id="rDe" value="#000000"></label>
-        <button type="button" id="rPipette" aria-pressed="false">Prélever sur l'image</button>
-        <label class="inline">Vers<input type="color" id="rVers" value="#ff0000"></label>
-      </div>
-      <label>Tolérance <output></output><input type="range" class="curseur" id="rTol" min="0" max="200" step="1" value="40"></label>
-      <button type="button" id="rAppliquer" class="primaire">Appliquer la recoloration</button>
+        <div class="cle">
+          <label>Clé Anthropic (Claude) <span id="stAnthropic" class="statut"></span><input type="password" id="kAnthropic" autocomplete="new-password"></label>
+          <button type="button" data-efface="anthropicKey">Effacer</button>
+        </div>
+        <div class="cle">
+          <label>Clé Gemini <span id="stGemini" class="statut"></span><input type="password" id="kGemini" autocomplete="new-password"></label>
+          <button type="button" data-efface="geminiKey">Effacer</button>
+        </div>
+        <div class="deux">
+          <label>Modèle Claude<input type="text" id="mClaude" spellcheck="false"></label>
+          <label>Modèle Gemini<input type="text" id="mGemini" spellcheck="false"></label>
+        </div>
+        <div class="rangee fin"><button type="submit" class="primaire">Enregistrer</button></div>
+      </form>
     </section>
 
-    <!-- Taille -->
-    <section id="pan-taille" role="tabpanel" data-panneau="taille" hidden>
-      <label>Préréglage<select id="tPreset"></select></label>
-      <div class="rangee">
-        <label>Largeur<input type="number" id="tW" min="1" max="1024" value="128"></label>
-        <label>Hauteur<input type="number" id="tH" min="1" max="1024" value="64"></label>
-      </div>
-      <label>Mode
-        <select id="tMode">
-          <option value="contenir">Contenir (bandes)</option>
-          <option value="couvrir">Couvrir (rogné)</option>
-          <option value="etirer">Étirer</option>
-        </select>
-      </label>
-      <label class="inline"><input type="checkbox" id="tZone" disabled> Utiliser la sélection rectangle comme zone</label>
-      <div class="rangee">
-        <label>Alignement horizontal
-          <select id="tAx"><option value="0">Gauche</option><option value="0.5" selected>Centre</option><option value="1">Droite</option></select>
-        </label>
-        <label>Alignement vertical
-          <select id="tAy"><option value="0">Haut</option><option value="0.5" selected>Centre</option><option value="1">Bas</option></select>
-        </label>
-      </div>
-      <label class="inline">Couleur de fond<input type="color" id="tFond" value="#000000"></label>
-      <h3>Aperçu à la taille cible</h3>
-      <div class="cadre-mini"><canvas id="tApercu" aria-label="Aperçu à la taille cible"></canvas></div>
-      <button type="button" id="tAppliquer" class="primaire">Appliquer la taille</button>
-      <h3>Fond généré (Gemini)</h3>
-      <button type="button" id="tIA">Remplir les bords avec l'IA (Gemini)</button>
-      <div id="tPlaqueBloc" hidden>
-        <div class="cadre-mini"><canvas id="tPlaque" aria-label="Plaque de fond"></canvas></div>
-        <button type="button" id="tPlaqueRetirer">Retirer la plaque</button>
-      </div>
-      <p id="tInfo" class="note"></p>
-    </section>
-
-    <!-- IA -->
-    <section id="pan-ia" role="tabpanel" data-panneau="ia" hidden>
-      <label>Consigne<textarea id="iConsigne" rows="4" placeholder="Ex. : rends les couleurs plus chaudes et garde les 20 premières images"></textarea></label>
-      <label>Portée pour Gemini
-        <select id="iPortee"><option value="courante">Image courante</option><option value="selection">Sélection</option></select>
-      </label>
-      <div class="rangee">
-        <button type="button" id="iClaude" class="primaire">Claude (plan)</button>
-        <button type="button" id="iGemini">Gemini (image)</button>
-        <button type="button" id="iAnnuler" hidden>Annuler</button>
-      </div>
-      <p id="iProg" class="note" role="status"></p>
-      <div id="iResultat" hidden>
-        <p id="iExplication"></p>
-        <ul id="iOps" class="ops"></ul>
-        <div class="avap">
-          <figure><figcaption>Avant</figcaption><canvas id="iAvant" aria-label="Avant"></canvas></figure>
-          <figure><figcaption>Après</figcaption><canvas id="iApres" aria-label="Après"></canvas></figure>
-        </div>
-        <div class="rangee">
-          <button type="button" id="iAccepter" class="primaire">Accepter</button>
-          <button type="button" id="iRejeter">Rejeter</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Dalles -->
-    <section id="pan-dalles" role="tabpanel" data-panneau="dalles" hidden>
-      <div class="rangee">
-        <button type="button" id="dToutOriginal">Original → toutes</button>
-        <button type="button" id="dToutEdite">Édité → toutes</button>
-        <button type="button" id="dToutStop">Stop toutes</button>
-      </div>
-      <p id="dEtatServeur" class="note"></p>
-      <div id="dListe"></div>
-      <details class="opts" id="dDetails">
-        <summary id="dTitreForm">Ajouter une dalle</summary>
-        <form id="dForm" class="form-dalle" autocomplete="off">
-          <label>Nom<input type="text" id="dNom" maxlength="40"></label>
-          <div class="rangee">
-            <label class="grand">Adresse IP<input type="text" id="dIp" inputmode="decimal" placeholder="192.168.x.x" required></label>
-            <label>Port<input type="number" id="dPort" min="1" max="65535" value="4048" class="court"></label>
-          </div>
+    <section data-rpanneau="dalles" role="tabpanel" hidden>
+      <div id="dConfig" class="liste-config"></div>
+      <form id="dForm" class="form-dalle" autocomplete="off">
+        <h3 id="dTitreForm">Ajouter une dalle</h3>
+        <div class="deux">
+          <label>Nom<input type="text" id="dNom" maxlength="40" placeholder="Salon"></label>
           <label>Protocole
             <select id="dProto">
               <option value="ddp">DDP – firmware HUB75</option>
               <option value="wled">WLED – DNRGB</option>
             </select>
           </label>
-          <div class="rangee">
-            <label>Largeur<input type="number" id="dW" min="1" max="1024" value="128" class="court"></label>
-            <label>Hauteur<input type="number" id="dH" min="1" max="1024" value="64" class="court"></label>
-          </div>
-          <label>Mapping (WLED)
+        </div>
+        <div class="deux">
+          <label>Adresse IP<input type="text" id="dIp" inputmode="decimal" placeholder="192.168.x.x" required></label>
+          <label>Port<input type="number" id="dPort" min="1" max="65535" step="1" value="4048"></label>
+        </div>
+        <div class="quatre">
+          <label>Largeur<input type="number" id="dW" min="1" max="1024" step="1" value="128"></label>
+          <label>Hauteur<input type="number" id="dH" min="1" max="1024" step="1" value="64"></label>
+          <label>Gamma<input type="number" id="dGamma" min="1" max="3" step="0.1" value="2.2"></label>
+          <label>Lumière (%)<input type="number" id="dLum" min="1" max="100" step="1" value="60"></label>
+        </div>
+        <div class="deux">
+          <label>Câblage (WLED)
             <select id="dMapping" disabled>
               <option value="serpentine-h">Serpentin horizontal</option>
               <option value="serpentine-v">Serpentin vertical</option>
@@ -293,38 +152,352 @@
               <option value="lignes-v">Lignes verticales</option>
             </select>
           </label>
-          <div class="rangee">
+          <div class="cases">
             <label class="inline"><input type="checkbox" id="dFlipX"> Miroir X</label>
             <label class="inline"><input type="checkbox" id="dFlipY"> Miroir Y</label>
           </div>
-          <div class="rangee">
-            <label>Gamma<input type="number" id="dGamma" min="0.5" max="4" step="0.1" value="2.2" class="court"></label>
-            <label>Luminosité (%)<input type="number" id="dLum" min="1" max="100" step="1" value="60" class="court"></label>
-          </div>
-          <div class="rangee">
-            <button type="submit" class="primaire" id="dOk">Ajouter</button>
-            <button type="button" id="dAnnulerEdition" hidden>Annuler</button>
-          </div>
-        </form>
-      </details>
+        </div>
+        <div class="rangee fin">
+          <button type="button" id="dAnnulerEdition" hidden>Annuler</button>
+          <button type="submit" class="primaire" id="dOk">Ajouter</button>
+        </div>
+      </form>
     </section>
 
-    <!-- Bibliothèque -->
-    <section id="pan-biblio" role="tabpanel" data-panneau="biblio" hidden>
-      <div class="rangee">
-        <label class="grand">Nom<input type="text" id="bNom" maxlength="60" placeholder="mon-animation"></label>
-        <button type="button" id="bSauver" class="primaire">Sauvegarder</button>
+    <section data-rpanneau="import" role="tabpanel" hidden>
+      <p class="note">S'applique à tous les imports : fichier, Giphy, lien.</p>
+      <div class="deux">
+        <label>Images/s (vide = d'origine)<input type="number" id="iFps" min="1" max="60" step="1" inputmode="numeric"></label>
+        <label>Taille max (px)<input type="number" id="iMax" min="16" max="1024" step="1" value="512" inputmode="numeric"></label>
+        <label>Début (s)<input type="number" id="iDebut" min="0" max="3600" step="0.1" inputmode="decimal"></label>
+        <label>Durée (s)<input type="number" id="iDuree" min="0" max="120" step="0.1" inputmode="decimal"></label>
       </div>
-      <div class="rangee">
-        <button type="button" id="bTelecharger">Télécharger le GIF</button>
-        <button type="button" id="bActualiser">Actualiser</button>
+    </section>
+  </div>
+</dialog>
+
+<main>
+  <!-- ═══ Espace Bibliothèque : mes GIF, Giphy, liens, fichiers ═══ -->
+  <section class="espace espace-biblio" data-espace-panneau="biblio" hidden>
+    <nav class="sources" role="tablist" aria-label="Sources">
+      <button type="button" role="tab" data-source="mes" aria-selected="true"><svg class="ic"><use href="#i-save"/></svg>Mes GIF</button>
+      <button type="button" role="tab" data-source="giphy" aria-selected="false"><svg class="ic"><use href="#i-chercher"/></svg>Giphy</button>
+      <button type="button" role="tab" data-source="tenor" aria-selected="false"><svg class="ic"><use href="#i-chercher"/></svg>Tenor</button>
+      <button type="button" role="tab" data-source="lien" aria-selected="false"><svg class="ic"><use href="#i-lien"/></svg>Depuis un lien</button>
+      <button type="button" role="tab" data-source="fichier" aria-selected="false"><svg class="ic"><use href="#i-dossier"/></svg>Fichier</button>
+    </nav>
+
+    <div class="source" data-source-panneau="mes">
+      <div class="source-tete">
+        <h2>Mes GIF</h2>
+        <button type="button" id="bActualiser" class="ib" title="Actualiser" aria-label="Actualiser"><svg class="ic"><use href="#i-rafraichir"/></svg></button>
       </div>
       <ul id="bListe" class="biblio"></ul>
-    </section>
-  </aside>
+    </div>
+
+    <div class="source" data-source-panneau="giphy" hidden>
+      <div class="source-tete"><h2>Giphy</h2>
+        <div class="segment" role="group" aria-label="Type de contenu Giphy">
+          <button type="button" data-gtype="gifs" aria-pressed="true">GIF</button>
+          <button type="button" data-gtype="stickers" aria-pressed="false" title="Animations à fond transparent">Stickers</button>
+          <button type="button" data-gtype="clips" aria-pressed="false" title="Vidéos courtes (accès à demander à Giphy pour la recherche)">Clips</button>
+        </div>
+        <span class="giphy-mention">Powered by GIPHY</span></div>
+      <form id="gForm" class="recherche">
+        <svg class="ic"><use href="#i-chercher"/></svg>
+        <input type="search" id="gQ" placeholder="Chercher : chat, feu, pixel… (vide = tendances)" aria-label="Recherche Giphy">
+        <button type="submit" class="primaire">Chercher</button>
+      </form>
+      <p id="gInfo" class="note"></p>
+      <div id="gGrille" class="gifs"></div>
+      <div class="rangee centre-h"><button type="button" id="gPlus" hidden>Afficher plus</button></div>
+    </div>
+
+    <div class="source" data-source-panneau="tenor" hidden>
+      <div class="source-tete"><h2>Tenor</h2></div>
+      <form id="tnForm" class="recherche">
+        <svg class="ic"><use href="#i-chercher"/></svg>
+        <input type="search" id="tnQ" placeholder="Chercher sur Tenor : chat, feu, pixel…" aria-label="Recherche Tenor">
+        <button type="submit" class="primaire">Ouvrir Tenor</button>
+      </form>
+      <p class="note etape">1. La recherche s'ouvre sur tenor.com dans un nouvel onglet. 2. Ouvre le GIF voulu et copie l'adresse de sa page. 3. Colle-la ici :</p>
+      <form id="tnLienForm" class="recherche">
+        <svg class="ic"><use href="#i-lien"/></svg>
+        <input type="url" id="tnUrl" placeholder="https://tenor.com/view/…" aria-label="Lien d'un GIF Tenor" spellcheck="false">
+        <button type="submit" class="primaire">Importer</button>
+      </form>
+      <p class="note"><a href="https://tenor.com" target="_blank" rel="noopener noreferrer">tenor.com</a> · les GIF restent soumis aux conditions de Tenor.</p>
+    </div>
+
+    <div class="source" data-source-panneau="lien" hidden>
+      <div class="source-tete"><h2>Depuis un lien</h2></div>
+      <form id="uForm" class="recherche">
+        <svg class="ic"><use href="#i-lien"/></svg>
+        <input type="url" id="uUrl" placeholder="https://… (page Giphy, Tenor, Imgur, ou lien direct .gif / .mp4 / .webp)" aria-label="Lien de l'animation" spellcheck="false">
+        <button type="submit" class="primaire">Importer</button>
+      </form>
+      <p id="uInfo" class="note">Colle le lien d'une page ou d'une image : le studio trouve l'animation de la page (balises de partage) et l'importe. Les adresses du réseau local sont refusées.</p>
+    </div>
+
+    <div class="source" data-source-panneau="fichier" hidden>
+      <div class="source-tete"><h2>Fichier</h2></div>
+      <button type="button" id="zoneDepot" class="depot">
+        <svg class="ic grand"><use href="#i-upload"/></svg>
+        <b>Dépose un fichier ici ou clique pour choisir</b>
+        <span class="note">GIF, vidéo (mp4, webm, mov…), WebP, PNG, APNG</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ═══ Espace Studio ═══ -->
+  <section class="espace espace-studio" data-espace-panneau="studio">
+    <!-- outils -->
+    <div class="rail" id="barreOutils" role="toolbar" aria-label="Outils" aria-orientation="vertical">
+      <button type="button" data-outil="crayon" aria-pressed="true" title="Crayon (B)" aria-label="Crayon"><svg class="ic"><use href="#i-crayon"/></svg></button>
+      <button type="button" data-outil="gomme" aria-pressed="false" title="Gomme : rend transparent (E)" aria-label="Gomme"><svg class="ic"><use href="#i-gomme"/></svg></button>
+      <button type="button" data-outil="pipette" aria-pressed="false" title="Pipette (I)" aria-label="Pipette"><svg class="ic"><use href="#i-pipette"/></svg></button>
+      <button type="button" data-outil="pot" aria-pressed="false" title="Pot de peinture (G)" aria-label="Pot de peinture"><svg class="ic"><use href="#i-pot"/></svg></button>
+      <button type="button" data-outil="selection" aria-pressed="false" title="Sélection rectangle (M)" aria-label="Sélection rectangle"><svg class="ic"><use href="#i-selection"/></svg></button>
+      <span class="sep"></span>
+      <button type="button" id="bRecadrer" title="Recadrer tout le projet sur la sélection" aria-label="Recadrer sur la sélection"><svg class="ic"><use href="#i-recadrer"/></svg></button>
+      <span class="ressort"></span>
+      <label class="nuancier" title="Couleur du crayon et du pot"><input type="color" id="cCouleur" value="#ffffff" aria-label="Couleur"></label>
+    </div>
+
+    <div class="centre">
+      <!-- Atelier de cadrage : original | travail | rendu sur la dalle -->
+      <section class="panneau atelier" id="atelier" aria-labelledby="tAtelier">
+        <div class="panneau-tete">
+          <button type="button" id="aReduire" class="ib replier" aria-expanded="true" aria-controls="aCorps" title="Replier l'atelier" aria-label="Replier l'atelier"><svg class="ic"><use href="#i-chevron"/></svg></button>
+          <h2 id="tAtelier">Atelier de cadrage</h2>
+          <span id="aInfo" class="info"></span>
+          <span class="ressort"></span>
+          <label class="inline" title="Dalle simulée et destinataire de l'envoi"><svg class="ic"><use href="#i-dalle"/></svg><select id="aDalle" aria-label="Dalle"></select></label>
+          <button type="button" id="aPleinEcran" class="ib" title="Plein écran (Échap pour sortir)" aria-label="Plein écran"><svg class="ic"><use href="#i-pleinecran"/></svg></button>
+        </div>
+        <div id="aCorps" class="panneau-corps">
+          <div class="trois" id="aVues">
+            <figure><figcaption>Original</figcaption><div class="vue"><canvas id="aOrig" aria-label="Original importé"></canvas></div></figure>
+            <figure><figcaption>Travail et cadre <small>glisser le cadre · molette = zoom</small></figcaption><div class="vue"><canvas id="aTrav" aria-label="Version travaillée avec le cadre de la dalle"></canvas></div></figure>
+            <figure><figcaption id="aTitreRendu">Rendu sur la dalle <small>glisser l'image</small></figcaption><div class="vue noire"><canvas id="aRendu" aria-label="Simulation de la dalle LED"></canvas></div></figure>
+          </div>
+          <div class="outils">
+            <div class="groupe" role="group" aria-label="Échelle">
+              <button type="button" id="aEchMoins" class="ib" title="Échelle plus petite" aria-label="Échelle plus petite"><svg class="ic"><use href="#i-zmoins"/></svg></button>
+              <input type="range" id="aEch" min="0" max="1000" step="1" value="500" class="moyen" aria-label="Échelle">
+              <button type="button" id="aEchPlus" class="ib" title="Échelle plus grande" aria-label="Échelle plus grande"><svg class="ic"><use href="#i-zplus"/></svg></button>
+              <input type="number" id="aEchV" class="pct" min="5" max="1600" step="any" title="Échelle en % (100 % = 1 pixel par LED)" aria-label="Échelle en pourcentage"><span class="unite">%</span>
+            </div>
+            <div class="groupe" role="group" aria-label="Ajustement">
+              <button type="button" id="aToutVoir" class="ib" title="Tout voir : toute l'image visible, bandes noires si besoin" aria-label="Tout voir"><svg class="ic"><use href="#i-toutvoir"/></svg></button>
+              <button type="button" id="aRemplir" class="ib" title="Remplir : toute la dalle couverte, l'image dépasse" aria-label="Remplir"><svg class="ic"><use href="#i-remplir"/></svg></button>
+              <button type="button" id="aNet" class="ib" title="Net : échelle entière la plus proche (1 pixel = 1, 2, 3… LED)" aria-label="Échelle nette"><svg class="ic"><use href="#i-grille"/></svg></button>
+              <button type="button" id="aCentrer" class="ib" title="Centrer" aria-label="Centrer"><svg class="ic"><use href="#i-centrer"/></svg></button>
+            </div>
+            <div class="groupe" role="group" aria-label="Position en LED">
+              <button type="button" data-pousse="-1,0" class="ib" title="Une LED à gauche" aria-label="Décaler d'une LED à gauche"><svg class="ic"><use href="#i-gauche"/></svg></button>
+              <button type="button" data-pousse="0,-1" class="ib" title="Une LED plus haut" aria-label="Monter d'une LED"><svg class="ic"><use href="#i-haut"/></svg></button>
+              <button type="button" data-pousse="0,1" class="ib" title="Une LED plus bas" aria-label="Descendre d'une LED"><svg class="ic"><use href="#i-bas"/></svg></button>
+              <button type="button" data-pousse="1,0" class="ib" title="Une LED à droite" aria-label="Décaler d'une LED à droite"><svg class="ic"><use href="#i-droite"/></svg></button>
+              <label class="inline">X<input type="number" id="aX" min="-4096" max="4096" step="1" class="court"></label>
+              <label class="inline">Y<input type="number" id="aY" min="-4096" max="4096" step="1" class="court"></label>
+            </div>
+            <span class="ressort"></span>
+            <div class="groupe" role="group" aria-label="Lecture et envoi">
+              <button type="button" id="aLecture" class="ib" aria-pressed="false" title="Lecture (Espace)" aria-label="Lecture"><svg class="ic"><use href="#i-play"/></svg></button>
+              <button type="button" id="aEnvoyerOrig" class="ib" title="Envoyer l'original avec le même cadrage, pour comparer" aria-label="Envoyer l'original"><svg class="ic"><use href="#i-avant"/></svg></button>
+              <button type="button" id="aEnvoyer" class="primaire" title="Jouer le travail, ainsi cadré, sur la dalle choisie"><svg class="ic"><use href="#i-envoyer"/></svg>Envoyer</button>
+              <button type="button" id="aStop" class="ib" title="Arrêter la dalle" aria-label="Arrêter la dalle"><svg class="ic"><use href="#i-stop"/></svg></button>
+              <button type="button" id="aAppliquer" class="ib" title="Appliquer au projet : il devient l'image de la dalle (annulable)" aria-label="Appliquer le cadrage au projet"><svg class="ic"><use href="#i-ok"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <div id="aPoignee" class="poignee" role="separator" aria-orientation="horizontal" aria-label="Hauteur de l'atelier" tabindex="0" title="Glisser pour agrandir ou réduire l'atelier"></div>
+      </section>
+
+      <!-- Éditeur -->
+      <section class="panneau editeur" aria-label="Éditeur">
+        <div class="panneau-tete outils">
+          <div class="groupe" role="group" aria-label="Historique">
+            <button type="button" id="bAnnuler" class="ib" title="Annuler (Ctrl+Z)" aria-label="Annuler"><svg class="ic"><use href="#i-annuler"/></svg></button>
+            <button type="button" id="bRetablir" class="ib" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"><svg class="ic"><use href="#i-retablir"/></svg></button>
+          </div>
+          <div class="groupe" role="group" aria-label="Affichage">
+            <button type="button" id="bLecture" class="ib" aria-pressed="false" title="Lecture (Espace)" aria-label="Lecture"><svg class="ic"><use href="#i-play"/></svg></button>
+            <button type="button" id="bAvant" class="ib" aria-pressed="false" title="Avant / après : voir l'original à la même position" aria-label="Avant / après"><svg class="ic"><use href="#i-avant"/></svg></button>
+          </div>
+          <div class="groupe" role="group" aria-label="Pinceau">
+            <label class="inline" title="Taille du pinceau"><svg class="ic"><use href="#i-crayon"/></svg><input type="range" id="cTaille" min="1" max="8" step="1" value="1" class="petit" aria-label="Taille du pinceau"><output id="cTailleV">1</output></label>
+          </div>
+          <span class="ressort"></span>
+          <div class="groupe" role="group" aria-label="Zoom">
+            <button type="button" id="zMoins" class="ib" title="Zoom arrière (-)" aria-label="Zoom arrière"><svg class="ic"><use href="#i-zmoins"/></svg></button>
+            <input type="range" id="zCurseur" min="0" max="15" step="1" class="moyen" aria-label="Zoom">
+            <button type="button" id="zPlus" class="ib" title="Zoom avant (+)" aria-label="Zoom avant"><svg class="ic"><use href="#i-zplus"/></svg></button>
+            <output id="zValeur" class="pct-sortie">100 %</output>
+            <button type="button" id="bZoomAuto" class="ib" title="Ajuster à la fenêtre (0)" aria-label="Ajuster à la fenêtre"><svg class="ic"><use href="#i-ajuster"/></svg></button>
+            <button type="button" id="z1" class="ib texte" title="Taille réelle (1)" aria-label="Taille réelle">1:1</button>
+          </div>
+        </div>
+        <div class="cadre" id="cadre">
+          <p id="vide" class="note">Importe un GIF, une vidéo ou une image, ou ouvre la <b>Bibliothèque</b> (Giphy, liens, mes GIF).</p>
+          <div class="toile" id="toile" hidden>
+            <canvas id="cvs" aria-label="Image courante"></canvas>
+            <div id="selRect" class="sel-rect" hidden></div>
+          </div>
+        </div>
+        <div class="statut-barre"><span id="infoPos" class="mono" aria-live="off">&nbsp;</span><span id="zoomInfo" class="info"></span></div>
+        <figure id="eRenduBoite" class="sous-editeur" hidden>
+          <figcaption id="eTitreRendu">Rendu sur la dalle</figcaption>
+          <div class="vue noire basse"><canvas id="eRendu" aria-label="Rendu de la dalle pour l'image en cours de retouche"></canvas></div>
+        </figure>
+      </section>
+
+      <!-- Frise -->
+      <section class="panneau frise-boite" aria-labelledby="tFrise">
+        <div class="panneau-tete outils">
+          <h2 id="tFrise">Images</h2>
+          <span id="friseInfo" class="info"></span>
+          <span class="ressort"></span>
+          <div class="groupe" role="group" aria-label="Images">
+            <button type="button" id="fDup" class="ib" title="Dupliquer la sélection" aria-label="Dupliquer"><svg class="ic"><use href="#i-copie"/></svg></button>
+            <button type="button" id="fSuppr" class="ib" title="Supprimer la sélection (Suppr)" aria-label="Supprimer"><svg class="ic"><use href="#i-corbeille"/></svg></button>
+            <button type="button" id="fGauche" class="ib" title="Déplacer vers la gauche" aria-label="Déplacer vers la gauche"><svg class="ic"><use href="#i-gauche"/></svg></button>
+            <button type="button" id="fDroite" class="ib" title="Déplacer vers la droite" aria-label="Déplacer vers la droite"><svg class="ic"><use href="#i-droite"/></svg></button>
+          </div>
+          <div class="groupe" role="group" aria-label="Animation">
+            <button type="button" id="fInverser" class="ib" title="Inverser l'ordre des images" aria-label="Inverser l'ordre"><svg class="ic"><use href="#i-inverser"/></svg></button>
+            <button type="button" id="fAllerRetour" class="ib" title="Aller-retour" aria-label="Aller-retour"><svg class="ic"><use href="#i-boucle"/></svg></button>
+            <button type="button" id="fGarder" class="ib" title="Garder seulement la sélection" aria-label="Garder la sélection"><svg class="ic"><use href="#i-ciseaux"/></svg></button>
+          </div>
+          <div class="groupe" role="group" aria-label="Délai">
+            <svg class="ic" aria-hidden="true"><use href="#i-horloge"/></svg>
+            <input type="number" id="fDelai" min="20" max="10000" step="10" value="100" class="court" aria-label="Délai en millisecondes"><span class="unite">ms</span>
+            <label class="inline" title="Appliquer à toutes les images"><input type="checkbox" id="fDelaiTous"> toutes</label>
+            <button type="button" id="fDelaiOk" class="ib" title="Appliquer le délai" aria-label="Appliquer le délai"><svg class="ic"><use href="#i-ok"/></svg></button>
+          </div>
+        </div>
+        <div class="frise" id="frise" role="group" aria-label="Frise des images"></div>
+      </section>
+    </div>
+
+    <!-- Inspecteur -->
+    <aside class="inspecteur" aria-label="Propriétés">
+      <div class="onglets" id="onglets" role="tablist">
+        <button type="button" role="tab" data-onglet="couleurs" aria-selected="true" aria-controls="pan-couleurs"><svg class="ic"><use href="#i-palette"/></svg>Couleurs</button>
+        <button type="button" role="tab" data-onglet="taille" aria-selected="false" aria-controls="pan-taille"><svg class="ic"><use href="#i-taille"/></svg>Taille</button>
+        <button type="button" role="tab" data-onglet="ia" aria-selected="false" aria-controls="pan-ia"><svg class="ic"><use href="#i-ia"/></svg>IA</button>
+        <button type="button" role="tab" data-onglet="dalles" aria-selected="false" aria-controls="pan-dalles"><svg class="ic"><use href="#i-dalle"/></svg>Jouer</button>
+      </div>
+
+      <!-- Couleurs -->
+      <section id="pan-couleurs" role="tabpanel" data-panneau="couleurs" class="pan">
+        <label>Portée
+          <select id="cPortee">
+            <option value="courante">Image courante</option>
+            <option value="selection">Sélection</option>
+            <option value="toutes">Toutes les images</option>
+          </select>
+        </label>
+        <h3>Réglages</h3>
+        <label>Luminosité <output></output><input type="range" class="curseur" id="cLum" min="-100" max="100" step="1" value="0"></label>
+        <label>Contraste <output></output><input type="range" class="curseur" id="cCon" min="-100" max="100" step="1" value="0"></label>
+        <label>Saturation <output></output><input type="range" class="curseur" id="cSat" min="-100" max="100" step="1" value="0"></label>
+        <label>Teinte <output></output><input type="range" class="curseur" id="cTeinte" min="-180" max="180" step="1" value="0"></label>
+        <label>Gamma <output></output><input type="range" class="curseur" id="cGamma" min="0.2" max="3" step="0.05" value="1"></label>
+        <div class="rangee">
+          <button type="button" id="cReinit">Réinitialiser</button>
+          <button type="button" id="cAppliquer" class="primaire">Appliquer</button>
+        </div>
+        <h3>Recolorer</h3>
+        <div class="rangee">
+          <label class="inline">De<input type="color" id="rDe" value="#000000"></label>
+          <button type="button" id="rPipette" class="ib" aria-pressed="false" title="Prélever la couleur sur l'image" aria-label="Prélever la couleur sur l'image"><svg class="ic"><use href="#i-pipette"/></svg></button>
+          <svg class="ic" aria-hidden="true"><use href="#i-droite"/></svg>
+          <label class="inline">Vers<input type="color" id="rVers" value="#ff0000"></label>
+        </div>
+        <label>Tolérance <output></output><input type="range" class="curseur" id="rTol" min="0" max="200" step="1" value="40"></label>
+        <button type="button" id="rAppliquer" class="primaire large">Appliquer la recoloration</button>
+      </section>
+
+      <!-- Taille -->
+      <section id="pan-taille" role="tabpanel" data-panneau="taille" class="pan" hidden>
+        <label>Préréglage<select id="tPreset"></select></label>
+        <div class="deux">
+          <label>Largeur<input type="number" id="tW" min="1" max="1024" step="1" value="128"></label>
+          <label>Hauteur<input type="number" id="tH" min="1" max="1024" step="1" value="64"></label>
+        </div>
+        <label>Mode
+          <select id="tMode">
+            <option value="contenir">Contenir (bandes)</option>
+            <option value="couvrir">Couvrir (rogné)</option>
+            <option value="etirer">Étirer</option>
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" id="tZone" disabled> Utiliser la sélection rectangle comme zone</label>
+        <div class="deux">
+          <label>Horizontal
+            <select id="tAx"><option value="0">Gauche</option><option value="0.5" selected>Centre</option><option value="1">Droite</option></select>
+          </label>
+          <label>Vertical
+            <select id="tAy"><option value="0">Haut</option><option value="0.5" selected>Centre</option><option value="1">Bas</option></select>
+          </label>
+        </div>
+        <label class="inline">Couleur de fond<input type="color" id="tFond" value="#000000"></label>
+        <h3>Aperçu à la taille cible</h3>
+        <div class="cadre-mini"><canvas id="tApercu" aria-label="Aperçu à la taille cible"></canvas></div>
+        <button type="button" id="tAppliquer" class="primaire large">Appliquer la taille</button>
+        <h3>Fond généré (Gemini)</h3>
+        <button type="button" id="tIA" class="large"><svg class="ic"><use href="#i-ia"/></svg>Remplir les bords avec l'IA</button>
+        <div id="tPlaqueBloc" hidden>
+          <div class="cadre-mini"><canvas id="tPlaque" aria-label="Plaque de fond"></canvas></div>
+          <button type="button" id="tPlaqueRetirer">Retirer la plaque</button>
+        </div>
+        <p id="tInfo" class="note"></p>
+      </section>
+
+      <!-- IA -->
+      <section id="pan-ia" role="tabpanel" data-panneau="ia" class="pan" hidden>
+        <label>Consigne<textarea id="iConsigne" rows="4" placeholder="Ex. : rends les couleurs plus chaudes et garde les 20 premières images"></textarea></label>
+        <label>Portée pour Gemini
+          <select id="iPortee"><option value="courante">Image courante</option><option value="selection">Sélection</option></select>
+        </label>
+        <div class="rangee">
+          <button type="button" id="iClaude" class="primaire"><svg class="ic"><use href="#i-ia"/></svg>Claude (plan)</button>
+          <button type="button" id="iGemini"><svg class="ic"><use href="#i-ia"/></svg>Gemini (image)</button>
+          <button type="button" id="iAnnuler" hidden>Annuler</button>
+        </div>
+        <p id="iProg" class="note" role="status"></p>
+        <div id="iResultat" hidden>
+          <p id="iExplication"></p>
+          <ul id="iOps" class="ops"></ul>
+          <div class="avap">
+            <figure><figcaption>Avant</figcaption><canvas id="iAvant" aria-label="Avant"></canvas></figure>
+            <figure><figcaption>Après</figcaption><canvas id="iApres" aria-label="Après"></canvas></figure>
+          </div>
+          <div class="rangee">
+            <button type="button" id="iRejeter">Rejeter</button>
+            <button type="button" id="iAccepter" class="primaire">Accepter</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Jouer sur les dalles -->
+      <section id="pan-dalles" role="tabpanel" data-panneau="dalles" class="pan" hidden>
+        <div class="rangee">
+          <button type="button" id="dToutOriginal" title="Jouer l'original sur toutes les dalles">Original → toutes</button>
+          <button type="button" id="dToutEdite" title="Jouer le projet sur toutes les dalles">Projet → toutes</button>
+          <button type="button" id="dToutStop" class="ib" title="Arrêter toutes les dalles" aria-label="Arrêter toutes les dalles"><svg class="ic"><use href="#i-stop"/></svg></button>
+        </div>
+        <p id="dEtatServeur" class="note"></p>
+        <div id="dListe"></div>
+        <button type="button" id="dConfigurer" class="large"><svg class="ic"><use href="#i-reglages"/></svg>Configurer les dalles</button>
+      </section>
+    </aside>
+  </section>
 </main>
 
-<footer class="pied">Studio GIF · Réalisé par domo-lab31 - Kenny3231 · Powered by GIPHY</footer>
+<footer class="pied">Studio GIF · Réalisé par domo-lab31 - Kenny3231 · Powered by GIPHY · Icônes Lucide (ISC)</footer>
 
 <script src="ops.js"></script>
 <script type="module" src="app.js"></script>

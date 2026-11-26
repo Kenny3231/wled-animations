@@ -20,6 +20,45 @@ const borne = (v, a, b) => Math.max(a, Math.min(b, v));
 const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const rgb2hex = c => '#' + c.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+/** Icone du sprite d'index.html. */
+const ico = nom => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + nom); s.append(u);
+  return s;
+};
+/** Bouton a icone : libelle visible (txt) ou seulement en infobulle (titre). */
+function boutonIco(nom, txt, titre, fn, classe){
+  const b = el('button', { type: 'button', className: classe || (txt ? '' : 'ib'), title: titre || txt }, ico(nom), txt || null);
+  if(!txt) b.setAttribute('aria-label', titre);
+  b.addEventListener('click', sur(fn));
+  return b;
+}
+const changerIco = (b, nom) => b.querySelector('use').setAttribute('href', '#i-' + nom);
+
+/* Champs numeriques : seuls les chiffres (et - . , si permis) passent au clavier, et a la
+   validation la valeur est ramenee dans [min, max] et sur le pas. Phase de capture : les
+   gestionnaires « change » de l'appli lisent deja la valeur corrigee.                       */
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if(t.type !== 'number' || e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) return;
+  const negatif = t.min === '' || +t.min < 0, decimal = t.step === 'any' || !Number.isInteger(+t.step || 1);
+  if(!(/\d/.test(e.key) || (e.key === '-' && negatif) || ((e.key === '.' || e.key === ',') && decimal))) e.preventDefault();
+}, true);
+document.addEventListener('paste', e => {
+  const t = e.target;
+  if(t.type === 'number' && !/^\s*-?\d*([.,]\d*)?\s*$/.test(e.clipboardData.getData('text'))) e.preventDefault();
+}, true);
+function bornerChamp(t){
+  if(t.value === '') return;                       // champ facultatif laisse vide (« vide = d'origine »)
+  let v = +t.value;
+  if(!Number.isFinite(v)) v = t.min !== '' ? +t.min : 0;
+  if(t.min !== '') v = Math.max(+t.min, v);
+  if(t.max !== '') v = Math.min(+t.max, v);
+  const pas = +t.step;
+  if(t.step !== 'any' && pas > 0){ const base = t.min !== '' ? +t.min : 0; v = +(base + Math.round((v - base) / pas) * pas).toFixed(6); }
+  if(String(v) !== t.value) t.value = v;
+}
+document.addEventListener('change', e => { if(e.target.type === 'number') bornerChamp(e.target); }, true);
 
 function msg(txt, type){
   const m = $('messages');
@@ -70,12 +109,13 @@ const indices = () => etat.projet ? ([...etat.sel].filter(k => k < etat.projet.f
 const tous = () => etat.projet ? etat.projet.frames.map((_, k) => k) : [];
 
 function charger(projet, nom){
+  ouvrirEspace('studio');                          // les vues cachees mesurent 0 : on les montre avant de dessiner
   etat.original = instantane(projet);
   etat.projet = instantane(projet);
   etat.histo = []; etat.refaire = []; etat.i = 0; etat.sel = new Set([0]); etat.zone = null;
   etat.avant = false; etat.zoom = null; effacerProp();
   if(etat.lecture) lecture();
-  if(nom && !$('bNom').value) $('bNom').value = nom.replace(/\.[^.]*$/, '').replace(/[^\w\-]+/g, '-').slice(0, 50);
+  if(nom && !$('bNom').value) $('bNom').value = nom.replace(/\.(gif|mp4|webm|webp|png|apng|mov|mkv|avi)$/i, '').replace(/[^\w\-]+/g, '-').slice(0, 50);
   rendreTout();
   msg(`${nom || 'Animation'} : ${projet.frames.length} image(s), ${projet.w}×${projet.h} px.`, 'ok');
 }
@@ -115,11 +155,31 @@ function apres(){
 /* ═══ Rendu de l'editeur ═══════════════════════════════════════════════ */
 const cvs = $('cvs'), cx = cvs.getContext('2d');
 
+/* Zoom de l'editeur : paliers fixes (entiers au-dessus de 1 : pixels nets),
+   « ajuster » calcule le plus grand qui tient dans le cadre.          */
+const ZOOMS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48];
 function zoomActuel(p){
   if(etat.zoom) return etat.zoom;
-  const lw = Math.max(64, $('cadre').clientWidth - 20), lh = Math.max(128, innerHeight * 0.5);
-  return borne(Math.floor(Math.min(lw / p.w, lh / p.h)), 1, 32);
+  const c = $('cadre'), lw = Math.max(64, c.clientWidth - 34), lh = Math.max(64, c.clientHeight - 34);
+  const z = Math.min(lw / p.w, lh / p.h);
+  return z >= 1 ? borne(Math.floor(z), 1, 32) : Math.max(0.1, Math.floor(z * 100) / 100);
 }
+const palier = z => ZOOMS.reduce((b, v, k) => Math.abs(Math.log(v / z)) < Math.abs(Math.log(ZOOMS[b] / z)) ? k : b, 0);
+/** Change le zoom en gardant sous (cx, cy) — coordonnees ecran — le meme pixel ; sans point : le centre du cadre. */
+function zoomer(z, cx, cy){
+  const p = courant();
+  if(!p) return;
+  const cad = $('cadre'), rc = cad.getBoundingClientRect();
+  if(cx == null){ cx = rc.left + rc.width / 2; cy = rc.top + rc.height / 2; }
+  const r = cvs.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
+  etat.zoom = borne(z, 0.1, 48);
+  rendreEditeur();
+  const r2 = cvs.getBoundingClientRect();
+  cad.scrollLeft += r2.left + fx * r2.width - cx;
+  cad.scrollTop += r2.top + fy * r2.height - cy;
+}
+const pasZoom = d => { const p = courant(); if(!p) return; const z = zoomActuel(p), k = palier(z);
+  zoomer(ZOOMS[borne(d > 0 ? (ZOOMS[k] > z ? k : k + 1) : (ZOOMS[k] < z ? k : k - 1), 0, ZOOMS.length - 1)]); };
 
 function reglagesCouleurs(){
   return { luminosite: +$('cLum').value / 100, contraste: +$('cCon').value / 100, saturation: +$('cSat').value / 100,
@@ -141,7 +201,7 @@ function rendreEditeur(){
   const p = courant();
   $('vide').hidden = !!p; $('toile').hidden = !p;
   $('cadre').classList.toggle('avant', etat.avant && !!p);
-  if(!p){ $('zoomInfo').textContent = ''; return; }
+  if(!p){ $('zoomInfo').textContent = ''; $('eRenduBoite').hidden = true; return; }
   const i = Math.min(etat.i, p.frames.length - 1);
   let data = p.frames[i].data;
   if(!etat.avant) data = apercuCouleurs(i, data);
@@ -149,11 +209,12 @@ function rendreEditeur(){
   cx.putImageData(new ImageData(data, p.w, p.h), 0, 0);
   const z = zoomActuel(p);
   cvs.style.width = p.w * z + 'px'; cvs.style.height = p.h * z + 'px';
-  $('zoomInfo').textContent = `${z}× · ${p.w}×${p.h} px · image ${i + 1}/${p.frames.length}`;
+  $('zoomInfo').textContent = `${p.w}×${p.h} px · image ${i + 1}/${p.frames.length}${etat.avant ? ' · original' : ''}`;
+  $('zValeur').value = (z * 100 >= 10 ? Math.round(z * 100) : (z * 100).toFixed(1)) + ' %';
+  $('zCurseur').value = palier(z);
   const r = $('selRect'), zn = etat.avant ? null : etat.zone;
   r.hidden = !zn;
   if(zn){ r.style.left = zn.x * z + 'px'; r.style.top = zn.y * z + 'px'; r.style.width = zn.w * z + 'px'; r.style.height = zn.h * z + 'px'; }
-  $('bAvant').textContent = 'Avant / Après : ' + (etat.avant ? 'Avant' : 'Après');
   $('bAvant').setAttribute('aria-pressed', etat.avant);
   rendreRenduEditeur();
 }
@@ -219,7 +280,10 @@ function lecture(){
   clearTimeout(etat.timer);
   if(etat.lecture) etat.lecture = false;
   else if(courant() && courant().frames.length > 1){ etat.lecture = true; boucle(); }
-  for(const b of [$('bLecture'), $('aLecture')]){ b.setAttribute('aria-pressed', etat.lecture); b.textContent = etat.lecture ? 'Pause' : 'Lecture'; }
+  for(const b of [$('bLecture'), $('aLecture')]){
+    b.setAttribute('aria-pressed', etat.lecture); changerIco(b, etat.lecture ? 'pause' : 'play');
+    b.setAttribute('aria-label', etat.lecture ? 'Pause' : 'Lecture'); b.title = (etat.lecture ? 'Pause' : 'Lecture') + ' (Espace)';
+  }
 }
 function boucle(){
   const p = courant(), fr = p.frames[Math.min(etat.i, p.frames.length - 1)];
@@ -338,14 +402,29 @@ cvs.addEventListener('pointerup', finGeste);
 cvs.addEventListener('pointercancel', finGeste);
 cvs.addEventListener('pointerleave', () => { if(!etat.geste) $('infoPos').textContent = ' '; });
 
+/* Molette : defile ; Ctrl/Alt + molette : zoom sous le curseur ;
+   bouton du milieu : deplace la vue.                                  */
 $('cadre').addEventListener('wheel', e => {
   const p = courant();
-  if(!p) return;
+  if(!p || !(e.ctrlKey || e.altKey || e.metaKey)) return;
   e.preventDefault();
   const z = zoomActuel(p);
-  etat.zoom = borne(e.deltaY < 0 ? Math.max(z + 1, Math.round(z * 1.25)) : Math.min(z - 1, Math.floor(z / 1.25)), 1, 48);
-  rendreEditeur();
+  zoomer(e.deltaY < 0 ? (z < 1 ? z * 1.25 : Math.max(z + 1, Math.round(z * 1.2))) : (z <= 1 ? z / 1.25 : Math.min(z - 1, Math.round(z / 1.2))), e.clientX, e.clientY);
 }, { passive: false });
+$('cadre').addEventListener('pointerdown', e => {
+  if(e.button !== 1) return;
+  e.preventDefault();
+  const c = $('cadre'), x0 = e.clientX, y0 = e.clientY, sl = c.scrollLeft, st = c.scrollTop;
+  c.setPointerCapture(e.pointerId); c.classList.add('panoramique');
+  const bouge = ev => { c.scrollLeft = sl - (ev.clientX - x0); c.scrollTop = st - (ev.clientY - y0); };
+  const fin = () => { c.classList.remove('panoramique'); c.removeEventListener('pointermove', bouge); c.removeEventListener('pointerup', fin); c.removeEventListener('pointercancel', fin); };
+  c.addEventListener('pointermove', bouge); c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin);
+});
+$('zCurseur').max = ZOOMS.length - 1;
+$('zCurseur').addEventListener('input', () => zoomer(ZOOMS[+$('zCurseur').value]));
+$('zMoins').addEventListener('click', () => pasZoom(-1));
+$('zPlus').addEventListener('click', () => pasZoom(1));
+$('z1').addEventListener('click', () => zoomer(1));
 $('bZoomAuto').addEventListener('click', () => { etat.zoom = null; rendreEditeur(); });
 window.addEventListener('resize', () => { if(!etat.zoom) rendreEditeur(); });
 
@@ -364,12 +443,32 @@ $('bRecadrer').addEventListener('click', sur(async () => {
   await travail('calcul…', () => valider(Ops.appliquerPlan(etat.projet, { operations: [{ op: 'recadrer', x: z.x, y: z.y, w: z.w, h: z.h }] }), { }));
   etat.zone = null; etat.zoom = null; rendreTout();
 }));
+const RACCOURCIS_OUTILS = { b: 'crayon', e: 'gomme', i: 'pipette', g: 'pot', m: 'selection' };
 document.addEventListener('keydown', e => {
-  const t = e.target, texte = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'color', 'checkbox'].includes(t.type)));
-  if(texte || !(e.ctrlKey || e.metaKey)) return;
+  const t = e.target, texte = t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'color', 'checkbox'].includes(t.type)));
+  if(texte || $('dlgReglages').open) return;
   const k = e.key.toLowerCase();
-  if(k === 'z' && !e.shiftKey){ e.preventDefault(); annuler(); }
-  else if(k === 'y' || (k === 'z' && e.shiftKey)){ e.preventDefault(); retablir(); }
+  if(e.ctrlKey || e.metaKey){
+    if(k === 'z' && !e.shiftKey){ e.preventDefault(); annuler(); }
+    else if(k === 'y' || (k === 'z' && e.shiftKey)){ e.preventDefault(); retablir(); }
+    return;
+  }
+  if(e.altKey) return;
+  if(k === 'escape' && $('atelier').classList.contains('plein')){ pleinEcran(false); return; }
+  if(espaceActif !== 'studio') return;
+  if(RACCOURCIS_OUTILS[k]){ const b = $$('[data-outil]').find(x => x.dataset.outil === RACCOURCIS_OUTILS[k]); if(b) b.click(); }
+  else if(k === ' ' && t.tagName !== 'BUTTON'){ e.preventDefault(); lecture(); }
+  else if(k === '+' || k === '='){ pasZoom(1); }
+  else if(k === '-'){ pasZoom(-1); }
+  else if(k === '0'){ etat.zoom = null; rendreEditeur(); }
+  else if(k === '1'){ zoomer(1); }
+  else if(k === 'delete'){ $('fSuppr').click(); }
+  else if(k === 'arrowleft' || k === 'arrowright'){
+    if(!etat.projet || t.type === 'range') return;
+    e.preventDefault();
+    const n = etat.projet.frames.length;
+    etat.i = (etat.i + (k === 'arrowleft' ? n - 1 : 1)) % n; etat.sel = new Set([etat.i]); majPosition();
+  }
 });
 
 /* ═══ Frise : operations ═══════════════════════════════════════════════ */
@@ -434,6 +533,30 @@ $('fDelaiOk').addEventListener('click', () => {
   valider({ ...etat.projet, frames: etat.projet.frames.map((fr, k) => idx.includes(k) ? { ...fr, delay: ms } : fr) });
 });
 
+/* ═══ Espaces : Bibliotheque / Studio ═══════════════════════════════════ */
+let espaceActif = 'studio', sourceActive = 'mes', giphyCharge = false;
+function ouvrirEspace(nom){
+  if(nom !== 'biblio') nom = 'studio';
+  const change = nom !== espaceActif;
+  espaceActif = nom; ecrire('studio-espace', nom);
+  $$('[data-espace]').forEach(b => b.setAttribute('aria-selected', b.dataset.espace === nom));
+  $$('[data-espace-panneau]').forEach(s => { s.hidden = s.dataset.espacePanneau !== nom; });
+  if(nom === 'studio' && change) rendreTout();
+  if(nom !== 'studio' && etat.lecture) lecture();   // pas d'animation invisible en tache de fond
+  if(nom === 'biblio') ouvrirSource(sourceActive);
+}
+function ouvrirSource(nom){
+  sourceActive = nom;
+  $$('[data-source]').forEach(b => b.setAttribute('aria-selected', b.dataset.source === nom));
+  $$('[data-source-panneau]').forEach(s => { s.hidden = s.dataset.sourcePanneau !== nom; });
+  if(nom === 'mes') sur(chargerBiblio)();
+  if(nom === 'giphy' && !giphyCharge){ giphyCharge = true; sur(chercherGiphy)(false); }
+  if(nom === 'lien') $('uUrl').focus();
+  if(nom === 'tenor') $('tnQ').focus();
+}
+$$('[data-espace]').forEach(b => b.addEventListener('click', () => ouvrirEspace(b.dataset.espace)));
+$$('[data-source]').forEach(b => b.addEventListener('click', () => ouvrirSource(b.dataset.source)));
+
 /* ═══ Onglets ═══════════════════════════════════════════════════════════ */
 function ouvrirOnglet(nom){
   etat.onglet = nom;
@@ -446,8 +569,21 @@ function ouvrirOnglet(nom){
 $$('[data-onglet]').forEach(b => b.addEventListener('click', () => ouvrirOnglet(b.dataset.onglet)));
 
 /* ═══ Onglet Couleurs ═══════════════════════════════════════════════════ */
+/* Chaque curseur a son champ chiffre (a la place de l'<output>) : on tape une valeur ou on glisse. */
+$$('.curseur').forEach(i => {
+  const l = i.closest('label'), n = el('input', { type: 'number', className: 'valeur', min: i.min, max: i.max, step: i.step, value: i.value });
+  n.setAttribute('aria-label', l.firstChild.textContent.trim());
+  l.querySelector('output').replaceWith(n);
+  i.valeur = n;
+  n.addEventListener('input', () => {
+    if(n.value === '' || !Number.isFinite(+n.value)) return;   // saisie en cours (« - » seul...)
+    i.value = borne(+n.value, +i.min, +i.max); rendreEditeur();
+  });
+  n.addEventListener('change', () => { n.value = i.value; });   // hors bornes : on affiche la valeur retenue
+  n.addEventListener('keydown', e => { if(e.key === 'Enter') n.blur(); });
+});
 function majSortiesCurseurs(){
-  $$('.curseur').forEach(i => { const o = i.labels && i.labels[0] && i.labels[0].querySelector('output'); if(o) o.value = i.value; });
+  $$('.curseur').forEach(i => { if(document.activeElement !== i.valeur) i.valeur.value = i.value; });
 }
 $$('.curseur').forEach(i => i.addEventListener('input', () => { majSortiesCurseurs(); rendreEditeur(); }));
 $('cPortee').addEventListener('change', rendreEditeur);
@@ -693,23 +829,68 @@ async function importer(file){
   } finally { progression(''); }
 }
 $('btnImporter').addEventListener('click', () => $('fichier').click());
+$('zoneDepot').addEventListener('click', () => $('fichier').click());
 $('fichier').addEventListener('change', sur(async () => {
   const f = $('fichier').files[0];
   $('fichier').value = '';
   if(f) await importer(f);
 }));
+// Glisser un fichier n'importe ou dans la page l'importe.
+document.addEventListener('dragover', e => {
+  if(![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault(); $('zoneDepot').classList.add('survol');
+});
+document.addEventListener('dragleave', e => { if(!e.relatedTarget) $('zoneDepot').classList.remove('survol'); });
+document.addEventListener('drop', e => {
+  if(![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault(); $('zoneDepot').classList.remove('survol');
+  const f = e.dataTransfer.files[0];
+  if(f) sur(importer)(f);
+});
 
-const giphy = { q: '', offset: 0, total: 0 };
+/* lien d'un autre site (ou d'une page Giphy) : le serveur le telecharge */
+async function importerLien(url){
+  url = url.trim();
+  if(!/^https?:\/\//i.test(url)) throw new Error('Colle un lien commençant par http:// ou https://.');
+  progression('téléchargement…');
+  try {
+    const buf = await api('/api/url/import', { method: 'POST', json: { url, ...optsImport() }, binaire: true });
+    const { meta, projet } = Ops.lireImages(buf);
+    charger(projet, meta.nom || 'lien');
+    if(meta.tronque) msg(`${projet.frames.length} images gardées : l'animation a été tronquée à la limite du serveur.`, '');
+  } finally { progression(''); }
+}
+$('uForm').addEventListener('submit', e => { e.preventDefault(); sur(importerLien)($('uUrl').value); });
+
+/* Tenor : recherche sur leur site (pas de cle a gerer), import par le lien de la page */
+$('tnForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const q = $('tnQ').value.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  open(q ? `https://tenor.com/search/${encodeURIComponent(q)}-gifs` : 'https://tenor.com', '_blank', 'noopener,noreferrer');
+  $('tnUrl').focus();
+});
+$('tnLienForm').addEventListener('submit', e => { e.preventDefault(); sur(importerLien)($('tnUrl').value); });
+
+const giphy = { q: '', offset: 0, total: 0, type: 'gifs', seq: 0 };
+$$('[data-gtype]').forEach(b => b.addEventListener('click', () => {
+  giphy.type = b.dataset.gtype;
+  $$('[data-gtype]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  $('gGrille').classList.toggle('transparents', giphy.type === 'stickers');
+  sur(chercherGiphy)(false);
+}));
 async function chercherGiphy(plus){
   if(!etat.config.giphy){
     $('gInfo').textContent = 'Clé Giphy absente : ajoute-la dans les Réglages.'; return;
   }
   if(!plus){ giphy.q = $('gQ').value.trim(); giphy.offset = 0; $('gGrille').replaceChildren(); }
   $('gInfo').textContent = 'Recherche…';
+  const seq = ++giphy.seq, type = giphy.type;
   try {
-    const r = await api(`/api/giphy/recherche?q=${encodeURIComponent(giphy.q)}&offset=${giphy.offset}`);
+    const r = await api(`/api/giphy/recherche?q=${encodeURIComponent(giphy.q)}&offset=${giphy.offset}&type=${type}`);
+    if(seq !== giphy.seq) return;                  // une recherche plus recente a pris la main
     const liste = r.resultats || [];
     for(const g of liste){
+      g.type = type;
       const b = el('button', { type: 'button', className: 'gif', title: g.titre || 'GIF' }, el('img', { src: g.apercu, alt: g.titre || 'GIF Giphy', loading: 'lazy' }));
       b.addEventListener('click', sur(() => importerGiphy(g)));
       $('gGrille').append(b);
@@ -717,12 +898,12 @@ async function chercherGiphy(plus){
     giphy.offset += liste.length; giphy.total = r.total || 0;
     $('gInfo').textContent = liste.length || plus ? '' : 'Aucun résultat.';
     $('gPlus').hidden = !liste.length || (giphy.total && giphy.offset >= giphy.total);
-  } catch(e){ $('gInfo').textContent = ''; throw e; }
+  } catch(e){ if(seq === giphy.seq) $('gInfo').textContent = ''; throw e; }
 }
 async function importerGiphy(g){
   progression('import…');
   try {
-    const buf = await api('/api/giphy/import', { method: 'POST', json: { id: g.id, ...optsImport() }, binaire: true });
+    const buf = await api('/api/giphy/import', { method: 'POST', json: { id: g.id, type: g.type, page: g.page, ...optsImport() }, binaire: true });
     charger(Ops.lireImages(buf).projet, g.titre || 'GIF Giphy');
   } finally { progression(''); }
 }
@@ -741,12 +922,21 @@ async function chargerConfig(){
   etat.config = await api('/api/config');
   rendrePastilles();
 }
-$('btnReglages').addEventListener('click', sur(async () => {
+function rubrique(nom){
+  $$('[data-rtab]').forEach(b => b.setAttribute('aria-selected', b.dataset.rtab === nom));
+  $$('[data-rpanneau]').forEach(s => { s.hidden = s.dataset.rpanneau !== nom; });
+}
+async function ouvrirReglages(nom){
+  rubrique(nom || 'cles');
+  if(!$('dlgReglages').open) $('dlgReglages').showModal();
   await chargerConfig();
   $('mClaude').value = etat.config.claudeModel || ''; $('mGemini').value = etat.config.geminiModel || '';
-  $('dlgReglages').showModal();
-}));
+}
+$$('[data-rtab]').forEach(b => b.addEventListener('click', () => rubrique(b.dataset.rtab)));
+$('btnReglages').addEventListener('click', sur(() => ouvrirReglages('cles')));
+$('dConfigurer').addEventListener('click', sur(() => ouvrirReglages('dalles')));
 $('btnFermerReglages').addEventListener('click', () => $('dlgReglages').close());
+$('dlgReglages').addEventListener('close', finEdition);
 async function enregistrerConfig(corps){
   etat.config = await postJson('/api/config', corps);
   rendrePastilles();
@@ -762,7 +952,7 @@ $('formReglages').addEventListener('submit', sur(async e => {
   if($('mGemini').value.trim()) corps.geminiModel = $('mGemini').value.trim();
   await enregistrerConfig(corps);
   $('dlgReglages').close(); msg('Réglages enregistrés.', 'ok');
-  if(etat.config.giphy && !$('gGrille').children.length) sur(chercherGiphy)(false);
+  if(etat.config.giphy && giphyCharge && !$('gGrille').children.length) sur(chercherGiphy)(false);
 }));
 $$('[data-efface]').forEach(b => b.addEventListener('click', sur(async () => {
   if(!confirm('Effacer cette clé du serveur ?')) return;
@@ -792,6 +982,7 @@ function formVersDalle(){
 function finEdition(){
   edition = null; $('dForm').reset(); $('dMapping').disabled = true;
   $('dOk').textContent = 'Ajouter'; $('dTitreForm').textContent = 'Ajouter une dalle'; $('dAnnulerEdition').hidden = true;
+  $$('.ligne-dalle').forEach(l => l.classList.remove('edition'));
 }
 $('dForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -808,15 +999,37 @@ function editerDalle(i){
   $('dNom').value = d.nom; $('dIp').value = d.host; $('dPort').value = d.port; $('dProto').value = d.proto; $('dW').value = d.w; $('dH').value = d.h;
   $('dMapping').value = d.mapping; $('dMapping').disabled = d.proto !== 'wled'; $('dFlipX').checked = d.flipX; $('dFlipY').checked = d.flipY;
   $('dGamma').value = d.gamma; $('dLum').value = d.lum;
-  $('dOk').textContent = 'Enregistrer'; $('dTitreForm').textContent = 'Modifier la dalle'; $('dAnnulerEdition').hidden = false;
-  $('dDetails').open = true;
+  $('dOk').textContent = 'Enregistrer'; $('dTitreForm').textContent = `Modifier « ${d.nom} »`; $('dAnnulerEdition').hidden = false;
+  $$('.ligne-dalle').forEach((l, k) => l.classList.toggle('edition', k === i));
+  $('dNom').focus();
+}
+
+/** Liste des dalles dans les Reglages : modifier, retirer. */
+function rendreConfigDalles(){
+  const box = $('dConfig');
+  box.replaceChildren();
+  if(!dalles.length) box.append(el('p', { className: 'note', textContent: 'Aucune dalle enregistrée : ajoute la première ci-dessous.' }));
+  dalles.forEach((d, i) => box.append(el('div', { className: 'ligne-dalle' },
+    ico('dalle'),
+    el('div', {}, el('b', { textContent: d.nom }), el('small', { textContent: `${d.host}:${d.port} · ${PROTOS[d.proto].nom} · ${d.w}×${d.h} · gamma ${d.gamma} · ${d.lum} %` })),
+    boutonIco('crayon', '', 'Modifier', () => editerDalle(i)),
+    boutonIco('corbeille', '', 'Retirer', () => {
+      if(!confirm(`Retirer la dalle « ${d.nom} » de la liste ?`)) return;
+      dalles.splice(i, 1);
+      // les index suivants reculent d'un cran : la dalle active et celle de l'atelier restent les memes
+      if(i < active) active--; else if(active >= dalles.length) active = 0;
+      const [t, v] = at.choix.split(':');
+      if(t === 'd' && +v > i) at.choix = 'd:' + (+v - 1);
+      sauveDalles(); finEdition(); rendreDalles();
+    }))));
 }
 
 function rendreDalles(){
-  remplirChoixDalles(); at.cle = null; rendreAtelier();   // l'atelier propose les memes dalles
+  remplirChoixDalles(); rendreAtelier();   // l'atelier propose les memes dalles ; son cadrage ne change qu'avec la taille
+  rendreConfigDalles();
   const box = $('dListe');
   box.replaceChildren();
-  if(!dalles.length) box.append(el('p', { className: 'note', textContent: 'Aucune dalle : ajoute la première ci-dessous.' }));
+  if(!dalles.length) box.append(el('p', { className: 'note', textContent: 'Aucune dalle : configure la première dans les Réglages.' }));
   dalles.forEach((d, i) => {
     const carte = el('div', { className: 'dalle' + (i === active ? ' active' : '') });
     carte.dataset.i = i;
@@ -836,29 +1049,19 @@ function rendreDalles(){
       }), 250);
     });
     carte.append(
-      el('div', { className: 'dalle-tete' }, el('span', { className: 'puce' }), choisir),
+      el('div', { className: 'dalle-tete' }, el('span', { className: 'puce' }), choisir,
+        boutonIco('reglages', '', 'Modifier cette dalle', () => ouvrirReglages('dalles').then(() => editerDalle(i)))),
       el('div', { className: 'st' }),
       el('div', { className: 'rangee' },
-        bouton('Jouer l\'original', () => jouer(d, 'original')),
-        bouton('Jouer l\'édité', () => jouer(d, 'edite')),
-        bouton('Stop', () => arreter(d))),
-      el('div', { className: 'rangee' }, el('label', { className: 'grand' }, 'Sauvegardé', sauve),
-        bouton('Jouer', () => { if(!sauve.value) throw new Error('Aucun GIF sauvegardé.'); return jouer(d, 'sauve', sauve.value); })),
-      el('label', {}, 'Luminosité', lum),
-      el('div', { className: 'rangee' }, bouton('Modifier', () => editerDalle(i)),
-        bouton('Retirer', () => {
-          if(!confirm(`Retirer la dalle « ${d.nom} » de la liste ?`)) return;
-          dalles.splice(i, 1); if(active >= dalles.length) active = 0;
-          sauveDalles(); rendreDalles();
-        })));
+        boutonIco('avant', 'Original', 'Jouer l\'original importé', () => jouer(d, 'original')),
+        boutonIco('play', 'Projet', 'Jouer le projet en cours', () => jouer(d, 'edite')),
+        boutonIco('stop', '', 'Arrêter cette dalle', () => arreter(d))),
+      el('div', { className: 'rangee' }, sauve,
+        boutonIco('play', '', 'Jouer le GIF sauvegardé choisi', () => { if(!sauve.value) throw new Error('Aucun GIF sauvegardé.'); return jouer(d, 'sauve', sauve.value); })),
+      el('label', { className: 'lum', title: 'Luminosité de la dalle' }, ico('soleil'), lum));
     box.append(carte);
   });
   remplirSauves(); majDalles(etat.dallesEtat);
-}
-function bouton(txt, fn){
-  const b = el('button', { type: 'button', textContent: txt });
-  b.addEventListener('click', sur(fn));
-  return b;
 }
 function remplirSauves(){
   $$('.sauve').forEach(s => {
@@ -872,7 +1075,7 @@ function majDalles(liste){
   $$('.dalle', $('dListe')).forEach(carte => {
     const d = dalles[+carte.dataset.i], f = d && etat.dallesEtat.find(e => memeDalle(e, d));
     carte.querySelector('.puce').classList.toggle('on', !!f);
-    carte.querySelector('.st').textContent = f ? `▶ ${f.etiquette || ''} · ${f.n != null ? f.n : f.images} images${f.erreurs ? ` · ${f.erreurs} erreur(s)` : ''}` : '';
+    carte.querySelector('.st').textContent = f ? `▶ ${f.etiquette || ''} · ${f.n != null ? f.n : f.images} images${f.erreurs ? ` · ${f.erreurs} erreur(s)` : ''}${f.avertissement ? ` · ⚠ ${f.avertissement}` : ''}` : '';
   });
 }
 async function jouer(d, quoi, nom){
@@ -924,24 +1127,32 @@ async function chargerBiblio(){
   etat.biblio = await api('/api/bibliotheque');
   const ul = $('bListe');
   ul.replaceChildren();
-  if(!etat.biblio.length) ul.append(el('li', { className: 'note', textContent: 'Aucun GIF sauvegardé.' }));
+  if(!etat.biblio.length) ul.append(el('li', { className: 'note', textContent: 'Aucun GIF sauvegardé : retouche une animation dans le Studio puis clique sur Sauvegarder (en haut).' }));
   for(const b of etat.biblio){
     const d = new Date(b.date), url = '/api/bibliotheque/' + encodeURIComponent(b.nom);
-    ul.append(el('li', {},
-      el('div', { className: 'nom', textContent: b.nom }),
-      el('div', { className: 'meta', textContent: octets(b.octets) + (isNaN(d) ? '' : ' · ' + d.toLocaleString('fr-FR')) }),
-      el('div', { className: 'rangee' },
-        bouton('Ouvrir', async () => {
-          progression('chargement…');
-          try { charger(Ops.lireImages(await api(url + '/images', { binaire: true })).projet, b.nom); } finally { progression(''); }
-        }),
-        bouton('Jouer', () => {
+    const ouvrir = async () => {
+      progression('chargement…');
+      try { charger(Ops.lireImages(await api(url + '/images', { binaire: true })).projet, b.nom); } finally { progression(''); }
+    };
+    const vig = el('button', { type: 'button', className: 'vignette', title: 'Ouvrir dans le Studio' },
+      el('img', { src: url + '?v=' + encodeURIComponent(b.date), alt: b.nom, loading: 'lazy' }));
+    vig.addEventListener('click', sur(ouvrir));
+    const tele = el('a', { href: url, download: /\.gif$/i.test(b.nom) ? b.nom : b.nom + '.gif', title: 'Télécharger' }, ico('download'));
+    tele.setAttribute('aria-label', 'Télécharger');
+    ul.append(el('li', {}, vig,
+      el('div', { className: 'corps' },
+        el('div', { className: 'nom', textContent: b.nom }),
+        el('div', { className: 'meta', textContent: octets(b.octets) + (isNaN(d) ? '' : ' · ' + d.toLocaleString('fr-FR')) })),
+      el('div', { className: 'actions' },
+        boutonIco('pinceau', '', 'Ouvrir dans le Studio', ouvrir),
+        boutonIco('dalle', '', 'Jouer sur la dalle active', () => {
           const dl = dalleActive();
-          if(!dl) throw new Error('Choisis d\'abord une dalle (onglet Dalles).');
+          if(!dl) throw new Error('Configure d\'abord une dalle (Réglages, Dalles).');
           return jouer(dl, 'sauve', b.nom);
         }),
-        el('a', { href: url, download: /\.gif$/i.test(b.nom) ? b.nom : b.nom + '.gif', textContent: 'Télécharger' }),
-        bouton('Supprimer', async () => {
+        tele,
+        el('span', { className: 'ressort' }),
+        boutonIco('corbeille', '', 'Supprimer', async () => {
           if(!confirm(`Supprimer « ${b.nom} » de la bibliothèque ?`)) return;
           await api(url, { method: 'DELETE' }); await chargerBiblio();
         }))));
@@ -952,12 +1163,13 @@ const encoder = () => travail('encodage…', () => Ops.encoderGIF(etat.projet, g
 $('bSauver').addEventListener('click', sur(async () => {
   const nom = $('bNom').value.trim();
   if(!etat.projet) throw new Error('Rien à sauvegarder.');
-  if(!nom) throw new Error('Donne un nom au GIF.');
+  if(!nom){ $('bNom').focus(); throw new Error('Donne un nom au GIF (champ en haut, à côté des espaces).'); }
   const gif = await encoder();
   await api('/api/bibliotheque?nom=' + encodeURIComponent(nom), { method: 'POST', body: gif, headers: { 'Content-Type': 'application/octet-stream' } });
   await chargerBiblio();
   msg(`« ${nom} » sauvegardé dans la bibliothèque.`, 'ok');
 }));
+$('bNom').addEventListener('keydown', e => { if(e.key === 'Enter') $('bSauver').click(); });
 $('bTelecharger').addEventListener('click', sur(async () => {
   if(!etat.projet) throw new Error('Rien à télécharger.');
   const gif = await encoder(), nom = ($('bNom').value.trim() || 'studio-gif').replace(/\.gif$/i, '') + '.gif';
@@ -1003,12 +1215,17 @@ function cadrageAJour(p, c){
   at.cle = cle; at.s = Ops.echelles(p.w, p.h, c.W, c.H).toutVoir; centrer(p, c);
 }
 function centrer(p, c){ at.ox = Math.round((c.W - p.w * at.s) / 2); at.oy = Math.round((c.H - p.h * at.s) / 2); }
-/** Change l'echelle en gardant le point au centre de la dalle. */
-function echelle(s, p, c){
+/** Change l'echelle en gardant fixe le point (lx, ly) de la dalle, en LED ; par defaut son centre. */
+function echelle(s, p, c, lx, ly){
   s = borne(s, ECH_MIN, ECH_MAX);
-  const mx = (c.W / 2 - at.ox) / at.s, my = (c.H / 2 - at.oy) / at.s;
-  at.s = s; at.ox = Math.round(c.W / 2 - mx * s); at.oy = Math.round(c.H / 2 - my * s);
+  if(lx == null){ lx = c.W / 2; ly = c.H / 2; }
+  const mx = (lx - at.ox) / at.s, my = (ly - at.oy) / at.s;
+  at.s = s; at.ox = Math.round(lx - mx * s); at.oy = Math.round(ly - my * s);
 }
+/* Paliers des boutons -/+ : fractions simples sous 1 (une LED pour 2, 3... pixels), entiers au-dessus. */
+const PAS_ECH = [1 / 16, 1 / 12, 1 / 10, 1 / 8, 1 / 6, 1 / 5, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16];
+const pasEchelle = (s, d) => d > 0 ? (PAS_ECH.find(v => v > s * 1.001) || ECH_MAX) : ([...PAS_ECH].reverse().find(v => v < s / 1.001) || ECH_MIN);
+const atelierCache = () => espaceActif !== 'studio' || $('atelier').classList.contains('replie');
 
 const tmpA = document.createElement('canvas'), tmpACtx = tmpA.getContext('2d');
 function dansTmp(w, h, data){ tmpA.width = w; tmpA.height = h; tmpACtx.putImageData(new ImageData(data, w, h), 0, 0); return tmpA; }
@@ -1022,12 +1239,13 @@ function rendreAtelier(){
   const c = cibleAtelier(), i = Math.min(etat.i, p.frames.length - 1);
   cadrageAJour(p, c);
   $('aEch').value = echVersCurseur(at.s);
-  $('aEchV').textContent = (at.s * 100 >= 10 ? Math.round(at.s * 100) : (at.s * 100).toFixed(1)) + ' %';
+  if(document.activeElement !== $('aEchV')) $('aEchV').value = at.s * 100 >= 10 ? Math.round(at.s * 100) : +(at.s * 100).toFixed(1);
   $('aX').value = at.ox; $('aY').value = at.oy;
   const net = at.s >= 1 ? Math.abs(at.s - Math.round(at.s)) < 1e-6 : Math.abs(1 / at.s - Math.round(1 / at.s)) < 1e-6;
   $('aInfo').textContent = `${p.w}×${p.h} px → ${c.nom} · ${net ? 'net' : 'lissé'} · image ${i + 1}/${p.frames.length}`;
-  $('aTitreRendu').firstChild.textContent = `3 · Rendu sur la dalle ${c.W}×${c.H} `;
+  $('aTitreRendu').firstChild.textContent = `Rendu sur la dalle ${c.W}×${c.H} `;
   $('aEnvoyer').disabled = $('aEnvoyerOrig').disabled = $('aStop').disabled = !c.d;
+  if(atelierCache()){ rendreRenduEditeur(); return; }   // vues invisibles : rien a dessiner
 
   // 1 · original
   if(o){
@@ -1111,6 +1329,10 @@ function rendreRenduEditeur(){
 
 const avecAtelier = fn => () => { const p = etat.projet; if(!p) return; fn(p, cibleAtelier()); rendreAtelier(); };
 $('aEch').addEventListener('input', avecAtelier((p, c) => echelle(curseurVersEch(+$('aEch').value), p, c)));
+$('aEchMoins').addEventListener('click', avecAtelier((p, c) => echelle(pasEchelle(at.s, -1), p, c)));
+$('aEchPlus').addEventListener('click', avecAtelier((p, c) => echelle(pasEchelle(at.s, 1), p, c)));
+$('aEchV').addEventListener('change', avecAtelier((p, c) => { const v = +$('aEchV').value; if(v > 0) echelle(v / 100, p, c); }));
+$('aEchV').addEventListener('keydown', e => { if(e.key === 'Enter') $('aEchV').blur(); });
 $('aToutVoir').addEventListener('click', avecAtelier((p, c) => { at.s = Ops.echelles(p.w, p.h, c.W, c.H).toutVoir; centrer(p, c); }));
 $('aRemplir').addEventListener('click', avecAtelier((p, c) => { at.s = Ops.echelles(p.w, p.h, c.W, c.H).remplir; centrer(p, c); }));
 $('aNet').addEventListener('click', avecAtelier((p, c) => echelle(at.s >= 1 ? Math.max(1, Math.round(at.s)) : 1 / Math.max(1, Math.round(1 / at.s)), p, c)));
@@ -1124,7 +1346,7 @@ $('aLecture').addEventListener('click', lecture);
 
 /* Glisser : dans le travail on deplace le cadre (l'image part a l'oppose),
    dans le rendu on deplace l'image. Toujours au pixel de dalle pres. */
-function glisser(cv, versLed){
+function glisser(cv, versLed, sousCurseur){
   cv.addEventListener('pointerdown', e => {
     if(!etat.projet || e.button !== 0) return;
     cv.setPointerCapture(e.pointerId);
@@ -1138,14 +1360,58 @@ function glisser(cv, versLed){
   });
   const fin = () => { at.glisse = null; };
   cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin);
+  // molette : zoom autour du point vise (le meme pixel reste sous le curseur)
   cv.addEventListener('wheel', e => {
     if(!etat.projet) return;
     e.preventDefault();
-    echelle(at.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), etat.projet, cibleAtelier()); rendreAtelier();
+    const r = cv.getBoundingClientRect(), [lx, ly] = sousCurseur(e.clientX - r.left, e.clientY - r.top);
+    echelle(at.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), etat.projet, cibleAtelier(), lx, ly); rendreAtelier();
   }, { passive: false });
 }
-glisser($('aTrav'), (dx, dy) => [-dx / at.vueT.k * at.s, -dy / at.vueT.k * at.s]);
-glisser($('aRendu'), (dx, dy) => [dx / at.pasR, dy / at.pasR]);
+glisser($('aTrav'), (dx, dy) => [-dx / at.vueT.k * at.s, -dy / at.vueT.k * at.s],
+  (x, y) => [(x / at.vueT.k + at.vueT.x0) * at.s + at.ox, (y / at.vueT.k + at.vueT.y0) * at.s + at.oy]);
+glisser($('aRendu'), (dx, dy) => [dx / at.pasR, dy / at.pasR], (x, y) => [x / at.pasR, y / at.pasR]);
+
+/* Atelier : replier, plein ecran, hauteur a la poignee */
+function pleinEcran(oui){
+  const a = $('atelier'), b = $('aPleinEcran');
+  a.classList.toggle('plein', oui);
+  changerIco(b, oui ? 'quitter' : 'pleinecran');
+  b.title = oui ? 'Quitter le plein écran (Échap)' : 'Plein écran (Échap pour sortir)'; b.setAttribute('aria-label', oui ? 'Quitter le plein écran' : 'Plein écran');
+}
+function replier(oui){
+  $('atelier').classList.toggle('replie', oui);
+  $('aReduire').setAttribute('aria-expanded', !oui);
+  $('aReduire').title = oui ? 'Déplier l\'atelier' : 'Replier l\'atelier'; $('aReduire').setAttribute('aria-label', $('aReduire').title);
+  ecrire('studio-atelier-replie', oui);
+  rendreAtelier();
+}
+const hauteurVues = h => { h = borne(Math.round(h), 120, Math.max(160, innerHeight * 0.8)); $('atelier').style.setProperty('--h-vues', h + 'px'); return h; };
+$('aPleinEcran').addEventListener('click', () => pleinEcran(!$('atelier').classList.contains('plein')));
+$('aReduire').addEventListener('click', () => replier(!$('atelier').classList.contains('replie')));
+{
+  const pg = $('aPoignee');
+  pg.addEventListener('pointerdown', e => {
+    if(e.button !== 0) return;
+    pg.setPointerCapture(e.pointerId); pg.classList.add('actif');
+    const y0 = e.clientY, h0 = $('aOrig').parentElement.clientHeight;
+    const bouge = ev => hauteurVues(h0 + ev.clientY - y0);
+    const fin = () => { pg.classList.remove('actif'); ecrire('studio-atelier-h', $('aOrig').parentElement.clientHeight);
+      pg.removeEventListener('pointermove', bouge); pg.removeEventListener('pointerup', fin); pg.removeEventListener('pointercancel', fin); };
+    pg.addEventListener('pointermove', bouge); pg.addEventListener('pointerup', fin); pg.addEventListener('pointercancel', fin);
+  });
+  pg.addEventListener('keydown', e => {
+    if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    ecrire('studio-atelier-h', hauteurVues($('aOrig').parentElement.clientHeight + (e.key === 'ArrowDown' ? 20 : -20)));
+  });
+  const h = lire('studio-atelier-h', 0);
+  if(h) hauteurVues(h);
+  if(lire('studio-atelier-replie', false)) replier(true);
+  // Toute variation de taille des vues (poignee, plein ecran, fenetre) : un seul rendu par image d'ecran.
+  let demande = 0;
+  new ResizeObserver(() => { if(!demande) demande = requestAnimationFrame(() => { demande = 0; rendreAtelier(); }); }).observe($('aVues'));
+}
 
 async function envoyerAtelier(quoi){
   const p = etat.projet, c = cibleAtelier();
@@ -1166,18 +1432,13 @@ $('aAppliquer').addEventListener('click', sur(async () => {
   valider(await travail('calcul…', () => Ops.placerProjet(p, c.W, c.H, at.s, at.ox, at.oy)));
   msg(`Projet ramené à ${c.W}×${c.H} avec ce cadrage (Annuler pour revenir).`, 'ok');
 }));
-addEventListener('resize', () => rendreAtelier());
-
 /* ═══ Demarrage ═════════════════════════════════════════════════════════ */
 majSortiesCurseurs();
 rendreDalles();
 rendreEditeur();
 $('bAnnuler').disabled = $('bRetablir').disabled = true; majZoneUI();
-sur(async () => {
-  await chargerConfig();
-  if(etat.config.giphy) await chercherGiphy(false);
-  else $('gInfo').textContent = 'Clé Giphy absente : ajoute-la dans les Réglages.';
-})();
-sur(chargerBiblio)();
+ouvrirEspace(lire('studio-espace', 'studio'));
+sur(chargerConfig)();
+if(espaceActif !== 'biblio') sur(chargerBiblio)();   // sinon deja charge par ouvrirSource
 setInterval(sonde, 2000);
 sonde();

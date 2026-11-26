@@ -19,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const media  = require('./lib/media');
 const dalles = require('./lib/dalles');
+const web    = require('./lib/web');
 
 const args = process.argv.slice(2);
 const arg  = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : undefined; };
@@ -66,13 +67,13 @@ function ecrireReglages(o){
 }
 
 /* ═══ GIPHY ═══════════════════════════════════════════════════════════
-   Recherche par l'API, telechargement par identifiant uniquement, et
-   seulement depuis *.giphy.com : pas d'URL libre, qui ouvrirait le
-   reseau local (SSRF) a n'importe quelle page.                        */
+   Recherche par l'API, telechargement par identifiant depuis *.giphy.com.
+   Les liens des autres sites passent par lib/web.js, qui refuse toute
+   adresse locale ou privee (SSRF).                                     */
 async function giphy(chemin, params){
   const cle = reglage('giphyKey');
   if(!cle) throw new Error('cle Giphy absente (Reglages)');
-  const u = new URL('https://api.giphy.com/v1/gifs/' + chemin);
+  const u = new URL('https://api.giphy.com/v1/' + chemin);
   for(const [k, v] of Object.entries({ api_key: cle, ...params })) u.searchParams.set(k, v);
   const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({}));
@@ -81,14 +82,16 @@ async function giphy(chemin, params){
 }
 const resume = g => {
   const p = (g.images && (g.images.fixed_width_small || g.images.fixed_width)) || {}, o = (g.images && g.images.original) || {};
-  return { id: g.id, titre: g.title || '', apercu: p.webp || p.url || '', w: +o.width || 0, h: +o.height || 0 };
+  return { id: g.id, titre: g.title || '', apercu: p.webp || p.url || '', w: +o.width || 0, h: +o.height || 0, page: g.url || '' };
 };
-async function telechargerGiphy(id){
+const TYPES_GIPHY = ['gifs', 'stickers', 'clips'];
+async function telechargerGiphy(id, type){
   if(!/^[A-Za-z0-9]{1,64}$/.test(String(id || ''))) throw new Error('identifiant Giphy invalide');
-  const j = await giphy(id, {});
+  const j = await giphy('gifs/' + id, {});
   const o = (j.data && j.data.images && j.data.images.original) || {};
-  // mp4 d'abord : couleurs pleines, pas de palette de 256 couleurs
-  const url = new URL(o.mp4 || o.url || 'about:blank');
+  // mp4 d'abord : couleurs pleines, pas de palette de 256 couleurs ;
+  // sauf les stickers, dont le mp4 perd la transparence
+  const url = new URL((type === 'stickers' ? o.url || o.mp4 : o.mp4 || o.url) || 'about:blank');
   if(url.protocol !== 'https:' || !/(^|\.)giphy\.com$/.test(url.hostname)) throw new Error('media Giphy introuvable');
   const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(60000) });
   if(!r.ok) throw new Error('telechargement Giphy : ' + r.status);
@@ -186,9 +189,15 @@ async function router(req, res){
     if(p === '/api/dalles') return repondre(res, 200, dalles.etat());
     if(p === '/api/giphy/recherche'){
       const offset = String(Math.max(0, Math.min(4999, q.offset | 0)));
-      const j = q.q ? await giphy('search', { q: String(q.q).slice(0, 50), limit: '24', offset, rating: 'pg-13' })
-                    : await giphy('trending', { limit: '24', offset, rating: 'pg-13' });
-      return repondre(res, 200, { resultats: (j.data || []).map(resume), total: (j.pagination && j.pagination.total_count) || 0 });
+      const type = TYPES_GIPHY.includes(q.type) ? q.type : 'gifs';
+      // les clips n'ont pas de tendances : sans mot-cle, on cherche « trending »
+      const requete = q.q || type === 'clips' ? giphy(type + '/search', { q: String(q.q || 'trending').slice(0, 50), limit: '24', offset, rating: 'pg-13' })
+                                              : giphy(type + '/trending', { limit: '24', offset, rating: 'pg-13' });
+      const j = await requete.catch(e => {
+        throw type === 'clips' ? new Error('Giphy refuse les clips pour cette cle : leur acces se demande a Giphy (clips@giphy.com). '
+          + 'Un lien giphy.com/clips/... colle dans « Depuis un lien » fonctionne sans cela.') : e;
+      });
+      return repondre(res, 200, { resultats: (j.data || []).map(resume).filter(r => r.apercu), total: (j.pagination && j.pagination.total_count) || 0 });
     }
     if(p === '/api/bibliotheque') return repondre(res, 200, bibliotheque());
     if(m){
@@ -218,7 +227,22 @@ async function router(req, res){
     }
     case '/api/giphy/import': {
       const o = await lireJSON(req, 4096);
-      return repondre(res, 200, await decoderTampon(await telechargerGiphy(o.id), o, 'giphy-' + o.id), BINAIRE);
+      if(o.type === 'clips'){                       // video du clip : par sa page giphy.com
+        const page = web.urlOk(o.page);
+        if(!/(^|\.)giphy\.com$/.test(page.hostname)) throw new Error('page de clip Giphy attendue');
+        const t = await web.telecharger(page.href, 100 * MO);
+        return repondre(res, 200, await decoderTampon(t.corps, o, 'giphy-clip-' + String(o.id).slice(0, 64)), BINAIRE);
+      }
+      return repondre(res, 200, await decoderTampon(await telechargerGiphy(o.id, o.type), o, 'giphy-' + o.id), BINAIRE);
+    }
+    case '/api/url/import': {
+      const o = await lireJSON(req, 8192);
+      const id = web.idGiphy(o.url), sticker = /\/stickers\//.test(String(o.url));
+      // lien Giphy (sauf clip) : par l'API si la cle est la (mp4 plein couleurs), sinon comme un autre site
+      if(id && reglage('giphyKey') && !/\/clips\//.test(String(o.url)))
+        return repondre(res, 200, await decoderTampon(await telechargerGiphy(id, sticker ? 'stickers' : 'gifs'), o, 'giphy-' + id), BINAIRE);
+      const t = await web.telecharger(o.url, 100 * MO);
+      return repondre(res, 200, await decoderTampon(t.corps, o, t.nom), BINAIRE);
     }
     case '/api/ia/claude': {
       const o = await lireJSON(req, 20 * MO);

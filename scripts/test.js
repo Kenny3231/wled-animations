@@ -305,6 +305,26 @@ if(fs.existsSync(HUB)){
   if(refus !== 4 || hotes !== 'true,true,true,false,false' || nomGif('../../etc/passwd') !== 'passwd.gif' || nomGif('mon chat!.GIF') !== 'mon chat_.gif' || formatProche(4) !== '4:1' || formatProche(2) !== '16:9')
     ko('studio : validation des entrees incorrecte (' + refus + ' / ' + hotes + ')');
   else ok('studio : IP publiques, hotes etrangers et noms de fichiers pieges refuses');
+
+  // import par lien : rien de local ni de prive (SSRF)
+  const web = require(path.join(SG, 'lib', 'web.js'));
+  const prives = ['10.0.0.1', '127.0.0.1', '172.20.1.1', '192.168.0.5', '169.254.1.1', '100.64.0.1', '0.0.0.0', '::1', '::ffff:127.0.0.1',
+    'fd00::1', 'fe80::1', '::7f00:1', 'fec0::1', '2002:7f00:1::', '64:ff9b::7f00:1'];
+  const piegeux = ['file:///etc/passwd', 'http://10.0.0.1/a.gif', 'http://[::ffff:127.0.0.1]/', 'http://[::ffff:7f00:1]/', 'http://[::7f00:1]/', 'http://2130706433/',
+    'http://0/', 'http://0x7f.1/', 'http://localhost/x', 'http://nas.local/x', 'http://routeur/x', 'http://exemple.com:22/', 'http://a:b@exemple.com/'];
+  let liensRefuses = 0;
+  for(const l of piegeux) try { web.urlOk(l); } catch(e){ liensRefuses++; }
+  // la resolution elle-meme refuse un nom qui pointe vers la machine (rebinding DNS)
+  const resolu = require('child_process').execFileSync(process.execPath, ['-e',
+    `require(${JSON.stringify(path.join(SG, 'lib', 'web.js'))}).lookupSur('localhost', {}, e => console.log(e ? e.message : 'accepte'))`]).toString();
+  if(!/privee/.test(resolu)) ko('import par lien : « localhost » resolu sans refus (' + resolu + ')');
+  else ok('import par lien : resolution vers une adresse locale refusee');
+  const og = web.mediaDePage('<meta property="og:image" content="https://exemple.com/a.gif"><meta property="og:video" content="/v.mp4?x=1&amp;y=2">', 'https://exemple.com/p');
+  const ids = [web.idGiphy('https://giphy.com/gifs/chat-drole-AbC123'), web.idGiphy('https://media1.giphy.com/media/v1.Y2lk/XyZ9/giphy.gif'), web.idGiphy('https://exemple.com/gifs/a-b')].join();
+  if(prives.some(web.ipPublique) || !web.ipPublique('8.8.8.8') || !web.ipPublique('2606:4700::1111') || liensRefuses !== piegeux.length || !web.urlOk('https://exemple.com/a.gif')
+     || String(og) !== 'https://exemple.com/v.mp4?x=1&y=2' || ids !== 'AbC123,XyZ9,')
+    ko('import par lien : filtrage ou lecture de page incorrects (' + liensRefuses + ' / ' + og + ' / ' + ids + ')');
+  else ok('import par lien : adresses privees refusees, video de la page trouvee, identifiant Giphy lu');
 }
 
 console.log(echecs ? `\n  ${echecs} echec(s)\n` : '\n  Tout est bon\n');
