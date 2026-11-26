@@ -155,6 +155,7 @@ function rendreEditeur(){
   if(zn){ r.style.left = zn.x * z + 'px'; r.style.top = zn.y * z + 'px'; r.style.width = zn.w * z + 'px'; r.style.height = zn.h * z + 'px'; }
   $('bAvant').textContent = 'Avant / Après : ' + (etat.avant ? 'Avant' : 'Après');
   $('bAvant').setAttribute('aria-pressed', etat.avant);
+  rendreRenduEditeur();
 }
 
 /* ── frise ── */
@@ -1014,7 +1015,6 @@ function dansTmp(w, h, data){ tmpA.width = w; tmpA.height = h; tmpACtx.putImageD
 const tailleVue = cv => { const v = cv.parentElement; return [Math.max(40, v.clientWidth - 2), Math.max(40, v.clientHeight - 2)]; };
 const dpr = () => Math.min(2, window.devicePixelRatio || 1);
 
-let renduCache = { cle: null, img: null };
 function rendreAtelier(){
   const p = etat.projet, o = etat.original;
   $('atelier').classList.toggle('inactif', !p);
@@ -1054,35 +1054,59 @@ function rendreAtelier(){
     g.strokeStyle = '#ff5a36'; g.lineWidth = 2 * r; g.strokeRect(rx, ry, rw, rh);
   }
 
-  // 3 · rendu : LED rondes, couleurs telles que la dalle les montrera
-  {
-    const cle = [p.frames[i].data, c.W, c.H, at.s, at.ox, at.oy];
-    if(!renduCache.cle || cle.some((v, j) => v !== renduCache.cle[j])) renduCache = { cle, img: Ops.placer({ w: p.w, h: p.h, data: p.frames[i].data }, c.W, c.H, at.s, at.ox, at.oy) };
-    const img = renduCache.img, cv = $('aRendu'), [vw, vh] = tailleVue(cv), r = dpr();
-    const pas = Math.max(1, Math.floor(Math.min(vw / c.W, vh / c.H) * r));
-    at.pasR = pas / r;
-    cv.width = c.W * pas; cv.height = c.H * pas; cv.style.width = Math.round(c.W * pas / r) + 'px';
-    const g = cv.getContext('2d');
-    // dalle : lumiere ~ (v*lum/255)^gamma ; ecran : lumiere ~ (e/255)^2.2  =>  e = 255*(v*lum/255)^(gamma/2.2)
-    const lut = new Uint8ClampedArray(256);
-    for(let v = 0; v < 256; v++) lut[v] = 255 * Math.pow(v * c.lum / 255, c.gamma / 2.2);
-    const d = img.data;
-    if(pas < 4){
-      const out = new Uint8ClampedArray(d.length);
-      for(let j = 0; j < d.length; j += 4){ const a = d[j + 3] / 255; out[j] = lut[d[j] * a | 0]; out[j + 1] = lut[d[j + 1] * a | 0]; out[j + 2] = lut[d[j + 2] * a | 0]; out[j + 3] = 255; }
-      cv.width = c.W; cv.height = c.H; g.putImageData(new ImageData(out, c.W, c.H), 0, 0);
-    } else {
-      g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
-      const rayon = pas * 0.42;
-      for(let y = 0; y < c.H; y++) for(let x = 0; x < c.W; x++){
-        const j = (y * c.W + x) * 4, a = d[j + 3] / 255;
-        const R = lut[d[j] * a | 0], G = lut[d[j + 1] * a | 0], B = lut[d[j + 2] * a | 0];
-        if(R + G + B === 0) continue;
-        g.fillStyle = `rgb(${R},${G},${B})`;
-        g.beginPath(); g.arc((x + 0.5) * pas, (y + 0.5) * pas, rayon, 0, 6.2832); g.fill();
-      }
+  // 3 · rendu
+  at.pasR = dessinerDalle($('aRendu'), p, p.frames[i].data, c);
+  rendreRenduEditeur();
+}
+
+/** Rendu simule de la dalle dans `cv` : image `data` (taille du projet p) placee
+ *  avec le cadrage de l'atelier, LED rondes, couleurs telles que la dalle les
+ *  montrera. Renvoie la taille d'une LED a l'ecran (px CSS). */
+function dessinerDalle(cv, p, data, c){
+  const img = Ops.placer({ w: p.w, h: p.h, data }, c.W, c.H, at.s, at.ox, at.oy);
+  const [vw, vh] = tailleVue(cv), r = dpr();
+  const pas = Math.max(1, Math.floor(Math.min(vw / c.W, vh / c.H) * r));
+  const g = cv.getContext('2d');
+  // dalle : lumiere ~ (v*lum/255)^gamma ; ecran : lumiere ~ (e/255)^2.2  =>  e = 255*(v*lum/255)^(gamma/2.2)
+  const lut = new Uint8ClampedArray(256);
+  for(let v = 0; v < 256; v++) lut[v] = 255 * Math.pow(v * c.lum / 255, c.gamma / 2.2);
+  const d = img.data;
+  if(pas < 4){
+    const out = new Uint8ClampedArray(d.length);
+    for(let j = 0; j < d.length; j += 4){ const a = d[j + 3] / 255; out[j] = lut[d[j] * a | 0]; out[j + 1] = lut[d[j + 1] * a | 0]; out[j + 2] = lut[d[j + 2] * a | 0]; out[j + 3] = 255; }
+    cv.width = c.W; cv.height = c.H; g.putImageData(new ImageData(out, c.W, c.H), 0, 0);
+  } else {
+    cv.width = c.W * pas; cv.height = c.H * pas;
+    g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    const rayon = pas * 0.42;
+    for(let y = 0; y < c.H; y++) for(let x = 0; x < c.W; x++){
+      const j = (y * c.W + x) * 4, a = d[j + 3] / 255;
+      const R = lut[d[j] * a | 0], G = lut[d[j + 1] * a | 0], B = lut[d[j + 2] * a | 0];
+      if(R + G + B === 0) continue;
+      g.fillStyle = `rgb(${R},${G},${B})`;
+      g.beginPath(); g.arc((x + 0.5) * pas, (y + 0.5) * pas, rayon, 0, 6.2832); g.fill();
     }
   }
+  cv.style.width = Math.round(c.W * pas / r) + 'px';
+  return pas / r;
+}
+
+/* Sous l'editeur : la meme dalle, pour l'image en cours de retouche (avec
+   l'apercu des couleurs). Un rendu par image d'ecran au plus : le crayon
+   appelle rendreEditeur a chaque mouvement.                             */
+let renduEditeurDemande = 0;
+function rendreRenduEditeur(){
+  if(renduEditeurDemande) return;
+  renduEditeurDemande = requestAnimationFrame(() => {
+    renduEditeurDemande = 0;
+    const p = etat.projet;
+    $('eRenduBoite').hidden = !p;
+    if(!p) return;
+    const c = cibleAtelier(), i = Math.min(etat.i, p.frames.length - 1);
+    cadrageAJour(p, c);
+    dessinerDalle($('eRendu'), p, apercuCouleurs(i, p.frames[i].data), c);
+    $('eTitreRendu').textContent = `Rendu sur la dalle ${c.nom} · cadrage de l'atelier · image ${i + 1}/${p.frames.length}`;
+  });
 }
 
 const avecAtelier = fn => () => { const p = etat.projet; if(!p) return; fn(p, cibleAtelier()); rendreAtelier(); };

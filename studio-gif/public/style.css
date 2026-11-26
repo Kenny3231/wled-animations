@@ -80,6 +80,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .vue canvas{image-rendering:pixelated;max-width:100%;max-height:100%;touch-action:none}
 #aTrav{cursor:move}
 #aRendu{cursor:grab;outline:1px solid #3a3f4b}
+#eRendu{outline:1px solid #3a3f4b}
+.sous-editeur{margin-top:8px}
+.sous-editeur figcaption{font-size:12px;color:var(--muted);margin-bottom:4px}
+.vue.basse{height:170px}
 .moyen{width:160px}
 @media (max-width:900px){.trois{grid-template-columns:1fr}}
 .boite{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;min-width:0}

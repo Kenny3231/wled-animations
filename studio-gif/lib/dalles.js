@@ -75,6 +75,15 @@ function paquetsDNRGB(phys, delaiS){
   return out;
 }
 
+/* WLED garde son propre effet tant que « priorite au direct » (lor) est
+   active : il recoit nos images (live: true) mais ne les montre pas.
+   Envoyer, c'est vouloir voir : on la coupe. Sans WLED, la requete
+   echoue en silence.                                                    */
+function reprendreWLED(host){
+  fetch(`http://${host}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: '{"lor":0}', signal: AbortSignal.timeout(1500) }).catch(() => {});
+}
+
 /* ═══ FLUX : une lecture par dalle (ip:port) ══════════════════════════ */
 const flux = new Map();
 const maintenant = () => Number(process.hrtime.bigint() / 1000000n);
@@ -89,6 +98,7 @@ function jouer(meta, pixels){
   if(!(W >= 1 && W <= 1024 && H >= 1 && H <= 512)) throw new Error('taille de dalle invalide');
   if(c.protocole === 'wled' && W * H > 65535) throw new Error('WLED : 65 535 LED au plus (index DNRGB sur 16 bits)');
   if(!flux.has(c.cle) && flux.size >= 16) throw new Error('16 dalles en lecture au plus : en arreter une');
+  reprendreWLED(c.host);                           // IP deja verifiee privee par cible()
   if(meta.channels !== 3 || !(n >= 1) || pixels.length !== W * H * 3 * n) throw new Error('images RGB attendues a la taille de la dalle');
   arreter(c.cle, false);
 
