@@ -962,7 +962,18 @@ $$('[data-efface]').forEach(b => b.addEventListener('click', sur(async () => {
 /* ═══ Onglet Dalles ═════════════════════════════════════════════════════ */
 const PROTOS = { ddp: { port: 4048, gamma: 2.2, nom: 'DDP' }, wled: { port: 21324, gamma: 1, nom: 'WLED' } };
 let dalles = lire('studio-dalles', []), active = lire('studio-dalle-active', 0), edition = null;
-const sauveDalles = () => { ecrire('studio-dalles', dalles); ecrire('studio-dalle-active', active); };
+/* Les dalles vivent sur le serveur (DATA/dalles.json) ; le navigateur en garde une copie. */
+const sauveDalles = () => {
+  ecrire('studio-dalles', dalles); ecrire('studio-dalle-active', active);
+  sur(async () => { await postJson('/api/dalles/config', { dalles, active }); })();
+};
+async function chargerDalles(){
+  const c = await api('/api/dalles/config');
+  if(c.vide){ if(dalles.length) sauveDalles(); return; }   // premier lancement : on y recopie celles du navigateur
+  dalles = c.dalles; active = c.active;
+  ecrire('studio-dalles', dalles); ecrire('studio-dalle-active', active);
+  rendreDalles();
+}
 const dalleActive = () => dalles[active] || null;
 const memeDalle = (f, d) => f.host === d.host && +f.port === +d.port;
 
@@ -1439,6 +1450,7 @@ rendreEditeur();
 $('bAnnuler').disabled = $('bRetablir').disabled = true; majZoneUI();
 ouvrirEspace(lire('studio-espace', 'studio'));
 sur(chargerConfig)();
+sur(chargerDalles)();
 if(espaceActif !== 'biblio') sur(chargerBiblio)();   // sinon deja charge par ouvrirSource
 setInterval(sonde, 2000);
 sonde();

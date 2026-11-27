@@ -23,11 +23,18 @@ const web    = require('./lib/web');
 
 const args = process.argv.slice(2);
 const arg  = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : undefined; };
-const PORT = +(arg('port') || process.env.PORT || 8091);
+let sea = null;
+try { sea = require('node:sea'); if(!sea.isSea()) sea = null; } catch(e){ sea = null; }
+// Application (fenetre a elle) : l'executable par defaut, ou --app ; --serveur garde le serveur seul.
+const APP = args.includes('--app') || (!!sea && !args.includes('--serveur'));
+// port fixe en application : l'origine de la page (et ce que le navigateur y garde) ne change pas
+const PORT = +(arg('port') || process.env.PORT || (APP ? 8095 : 8091));
 const HOST = args.includes('--lan') ? '0.0.0.0' : (process.env.HOST || '127.0.0.1');
-const DATA = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
+// executable : donnees a cote de lui, d'ou qu'on le lance (cles, dalles, bibliotheque)
+const DATA = path.resolve(process.env.DATA_DIR || path.join(sea ? path.dirname(process.execPath) : process.cwd(), 'data'));
 const BIBLIO = path.join(DATA, 'bibliotheque');
 const REGLAGES = path.join(DATA, 'reglages.json');
+const DALLES = path.join(DATA, 'dalles.json');
 
 /* ═══ FICHIERS DE LA PAGE ═════════════════════════════════════════════
    Liste fermee : rien d'autre n'est servi. Dans l'executable autonome
@@ -39,8 +46,6 @@ const STATIQUES = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/vendor/gifenc.esm.js': ['vendor/gifenc.esm.js', 'text/javascript; charset=utf-8']
 };
-let sea = null;
-try { sea = require('node:sea'); if(!sea.isSea()) sea = null; } catch(e){ sea = null; }
 const statique = nom => sea ? Buffer.from(sea.getAsset(nom)) : fs.readFileSync(path.join(__dirname, 'public', nom));
 
 /* ═══ REGLAGES ════════════════════════════════════════════════════════
@@ -65,6 +70,24 @@ function ecrireReglages(o){
   fs.mkdirSync(DATA, { recursive: true });
   fs.writeFileSync(REGLAGES, JSON.stringify(reglages, null, 2), { mode: 0o600 });
 }
+
+/* ═══ DALLES ENREGISTREES ═════════════════════════════════════════════
+   Gardees sur disque (DATA/dalles.json) : elles survivent a un autre
+   navigateur ou a un cache vide. Champ par champ, borne et nettoye.    */
+const MAPPINGS = ['serpentine-h', 'serpentine-v', 'lignes-h', 'lignes-v'];
+const entre = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d;
+function nettoyerDalles(o){
+  const liste = Array.isArray(o && o.dalles) ? o.dalles.slice(0, 32) : [];
+  const dalles2 = liste.map(d => {
+    const c = dalles.cible({ host: d && d.host, port: d && d.port, protocole: d && d.proto });   // IP privee, sinon erreur
+    return { nom: String(d.nom || c.host).slice(0, 40), host: c.host, port: c.port, proto: c.protocole,
+      w: Math.round(entre(d.w, 1, 1024, 128)), h: Math.round(entre(d.h, 1, 1024, 64)),
+      mapping: MAPPINGS.includes(d.mapping) ? d.mapping : 'serpentine-h', flipX: !!d.flipX, flipY: !!d.flipY,
+      gamma: entre(d.gamma, 1, 3, 2.2), lum: Math.round(entre(d.lum, 1, 100, 60)) };
+  });
+  return { dalles: dalles2, active: Math.round(entre(o && o.active, 0, Math.max(0, dalles2.length - 1), 0)) };
+}
+function lireDalles(){ try { return nettoyerDalles(JSON.parse(fs.readFileSync(DALLES, 'utf8'))); } catch(e){ return { dalles: [], active: 0, vide: true }; } }
 
 /* ═══ GIPHY ═══════════════════════════════════════════════════════════
    Recherche par l'API, telechargement par identifiant depuis *.giphy.com.
@@ -187,6 +210,7 @@ async function router(req, res){
     if(STATIQUES[p]) return repondre(res, 200, statique(STATIQUES[p][0]), STATIQUES[p][1]);
     if(p === '/api/config') return repondre(res, 200, config());
     if(p === '/api/dalles') return repondre(res, 200, dalles.etat());
+    if(p === '/api/dalles/config') return repondre(res, 200, lireDalles());
     if(p === '/api/giphy/recherche'){
       const offset = String(Math.max(0, Math.min(4999, q.offset | 0)));
       const type = TYPES_GIPHY.includes(q.type) ? q.type : 'gifs';
@@ -258,6 +282,12 @@ async function router(req, res){
       return repondre(res, 200, dalles.etat());
     }
     case '/api/dalles/arreter': dalles.arreter(dalles.cible(await lireJSON(req, 4096)).cle, true); return repondre(res, 200, dalles.etat());
+    case '/api/dalles/config': {
+      const c = nettoyerDalles(await lireJSON(req, 65536));
+      fs.mkdirSync(DATA, { recursive: true });
+      fs.writeFileSync(DALLES, JSON.stringify(c, null, 2), { mode: 0o600 });
+      return repondre(res, 200, c);
+    }
     case '/api/dalles/lumiere': dalles.lumiere(await lireJSON(req, 4096)); return repondre(res, 200, dalles.etat());
     case '/api/bibliotheque': {
       const nom = nomGif(q.nom), buf = await lireBinaire(req, 64 * MO);
@@ -279,7 +309,17 @@ const serveur = http.createServer(async (req, res) => {
   }
 });
 
-if(require.main === module){
+if(require.main === module && APP){
+  const fin = () => { dalles.toutArreter(); setTimeout(() => process.exit(0), 300); };
+  const fenetre = () => {
+    const f = require('./lib/fenetre').ouvrir(`http://127.0.0.1:${PORT}/`, path.join(DATA, 'fenetre'));
+    if(f){ f.on('exit', fin); f.on('error', fin); }               // fenetre fermee : le studio s'arrete
+  };
+  // deja lance (double-clic de trop) : on ouvre juste une fenetre de plus sur lui
+  serveur.once('error', e => { if(e.code === 'EADDRINUSE') fenetre(); else throw e; });
+  serveur.listen(PORT, '127.0.0.1', fenetre);
+  process.on('SIGINT', fin); process.on('SIGTERM', fin);
+} else if(require.main === module){
   serveur.listen(PORT, HOST, () => {
     console.log(`\n  Studio GIF : http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}` + (HOST === '0.0.0.0' ? '  (ouvert au reseau local)' : ''));
     console.log(`  donnees : ${DATA}`);
@@ -290,4 +330,4 @@ if(require.main === module){
   process.on('SIGINT', fin); process.on('SIGTERM', fin);
 }
 
-module.exports = { hoteOk, nomGif };
+module.exports = { hoteOk, nomGif, nettoyerDalles };

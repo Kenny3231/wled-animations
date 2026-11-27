@@ -31,4 +31,13 @@ fs.writeFileSync(config, JSON.stringify({ main: path.join(DIST, 'bundle.js'), ou
   disableExperimentalSEAWarning: true, useCodeCache: false }, null, 2));
 
 execFileSync(process.execPath, ['--build-sea', config], { stdio: 'inherit' });
-console.log('\n  pret : ' + exe + '\n  (ffmpeg doit etre dans le PATH ; donnees dans ./data a cote du dossier de lancement)\n');
+
+// Windows : sous-systeme « fenetre » (2) au lieu de « console » (3) dans l'en-tete PE,
+// pour qu'un double-clic n'ouvre pas de console noire a cote de l'application.
+if(process.platform === 'win32'){
+  const b = fs.readFileSync(exe), pe = b.readUInt32LE(0x3c);
+  if(b.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw new Error('en-tete PE introuvable');
+  b.writeUInt16LE(2, pe + 24 + 68);                  // OptionalHeader.Subsystem (meme place en PE32 et PE32+)
+  fs.writeFileSync(exe, b);
+}
+console.log('\n  pret : ' + exe + '\n  (ffmpeg doit etre dans le PATH ; donnees dans le dossier data a cote de l\'executable)\n');

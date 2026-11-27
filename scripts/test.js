@@ -239,7 +239,7 @@ if(fs.existsSync(HUB)){
   const Ops = require(path.join(SG, 'public', 'ops.js'));
   const dalles = require(path.join(SG, 'lib', 'dalles.js'));
   const { nettoyerPlan, formatProche } = require(path.join(SG, 'lib', 'ia.js'));
-  const { hoteOk, nomGif } = require(path.join(SG, 'server.js'));
+  const { hoteOk, nomGif, nettoyerDalles } = require(path.join(SG, 'server.js'));
   const { decodeGIF } = require(path.join(ROOT, 'wled-hub', 'lametric'));
   const plein = (w, h, c) => { const f = Ops.image(w, h); for(let i = 0; i < w * h; i++) f.data.set(c, i * 4); return f; };
 
@@ -305,6 +305,14 @@ if(fs.existsSync(HUB)){
   if(refus !== 4 || hotes !== 'true,true,true,false,false' || nomGif('../../etc/passwd') !== 'passwd.gif' || nomGif('mon chat!.GIF') !== 'mon chat_.gif' || formatProche(4) !== '4:1' || formatProche(2) !== '16:9')
     ko('studio : validation des entrees incorrecte (' + refus + ' / ' + hotes + ')');
   else ok('studio : IP publiques, hotes etrangers et noms de fichiers pieges refuses');
+
+  // dalles enregistrees sur le serveur : bornees, IP privee obligatoire
+  const cfg = nettoyerDalles({ dalles: [{ host: '192.168.1.50', proto: 'wled', w: 99999, gamma: 9, mapping: 'x', nom: 'a'.repeat(99) }], active: 7 });
+  let publiqueRefusee = false; try { nettoyerDalles({ dalles: [{ host: '8.8.8.8' }] }); } catch(e){ publiqueRefusee = true; }
+  const d0 = cfg.dalles[0];
+  if(d0.w !== 1024 || d0.gamma !== 3 || d0.port !== 21324 || d0.mapping !== 'serpentine-h' || d0.nom.length !== 40 || cfg.active !== 0 || !publiqueRefusee)
+    ko('dalles enregistrees : nettoyage incorrect ' + JSON.stringify(cfg));
+  else ok('dalles enregistrees : valeurs bornees, IP publique refusee');
 
   // import par lien : rien de local ni de prive (SSRF)
   const web = require(path.join(SG, 'lib', 'web.js'));

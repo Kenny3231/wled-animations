@@ -31,8 +31,17 @@ npm start                     # http://127.0.0.1:8091
 npm start -- --lan            # accessible aussi depuis le téléphone
 ```
 
-**Exécutable Windows** (sans Docker ni Node) : `npm run exe` produit
-`dist/studio-gif.exe` (exécutable autonome de Node). ffmpeg doit être dans le PATH.
+**Application Windows** (sans Docker ni Node) : `npm run exe` produit
+`dist/studio-gif.exe`. Un double-clic ouvre le studio dans sa propre fenêtre
+(Edge ou Chrome en mode application, sans barre d'adresse) ; fermer la fenêtre
+arrête tout, lectures sur les dalles comprises. Pas de console. ffmpeg doit être
+dans le PATH. Clés, dalles et bibliothèque sont gardées dans `data\` à côté de
+l'exécutable (port interne fixe 8095). `studio-gif.exe --serveur` : serveur seul
+sur 8091, comme `npm start` (sans console visible) ; `npm start -- --app` : même
+fenêtre depuis les sources.
+
+Les dalles configurées sont enregistrées par le serveur (`data/dalles.json`) :
+elles suivent d'un navigateur à l'autre et survivent à un cache vidé.
 
 ## Interface
 
@@ -109,6 +118,8 @@ images brutes de `w*h*channels` octets à la suite. Lu et écrit par
 | `POST /api/import?fps=&debut=&duree=&max=` | fichier brut, en-tête `X-Nom` | images RGBA (`channels: 4`), en-tête + `{ nom, tronque }` |
 | `GET /api/giphy/recherche?q=&offset=&type=` | `type` : `gifs` (défaut), `stickers`, `clips` | `{ resultats: [{ id, titre, apercu, w, h, page }], total }` — `q` vide = tendances |
 | `POST /api/giphy/import` | `{ id, type?, page?, fps?, debut?, duree?, max? }` (`page` : lien giphy.com du clip) | images RGBA |
+| `GET /api/dalles/config` | | `{ dalles: [{ nom, host, port, proto, w, h, mapping, flipX, flipY, gamma, lum }], active }` (`vide: true` si jamais enregistré) |
+| `POST /api/dalles/config` | `{ dalles, active }` — IP privées seulement, valeurs bornées | la configuration retenue |
 | `POST /api/url/import` | `{ url, fps?, debut?, duree?, max? }` | images RGBA, en-tête + `{ nom }` |
 | `POST /api/ia/claude` | `{ consigne, image (data URL PNG de l'image courante), w, h, n }` | `{ explication, operations: [...] }` (voir `appliquerPlan`) |
 | `POST /api/ia/gemini` | `{ consigne, image (data URL PNG), ratio (largeur/hauteur voulue) }` | `{ image (data URL), texte }` |
