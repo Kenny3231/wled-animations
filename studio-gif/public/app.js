@@ -612,7 +612,7 @@ $('rAppliquer').addEventListener('click', sur(async () => {
 
 /* ═══ Onglet Taille ═════════════════════════════════════════════════════ */
 const PRESETS = [['32x8', '32 × 8 (pack 32x8)'], ['128x64', '128 × 64 (pack 128x64)'], ['256x64', '256 × 64 (pack 256x64)'],
-  ['64x32', '64 × 32'], ['64x64', '64 × 64'], ['32x32', '32 × 32'], ['16x16', '16 × 16']];
+  ['128x128', '128 × 128'], ['64x32', '64 × 32'], ['64x64', '64 × 64'], ['32x32', '32 × 32'], ['16x16', '16 × 16']];
 $('tPreset').append(...PRESETS.map(([v, t]) => el('option', { value: v, textContent: t })), el('option', { value: 'perso', textContent: 'Personnalisé' }));
 $('tPreset').value = '128x64';
 
@@ -1213,7 +1213,7 @@ function remplirChoixDalles(){
   const s = $('aDalle');
   s.replaceChildren(
     ...dalles.map((d, i) => el('option', { value: 'd:' + i, textContent: `${d.nom} (${d.w}×${d.h})` })),
-    ...['32x8', '128x64', '256x64', '64x32', '64x64'].map(g => el('option', { value: 'p:' + g, textContent: g.replace('x', ' × ') + ' (sans envoi)' })));
+    ...['32x8', '128x64', '256x64', '128x128', '64x32', '64x64'].map(g => el('option', { value: 'p:' + g, textContent: g.replace('x', ' × ') + ' (sans envoi)' })));
   if(![...s.options].some(o => o.value === at.choix)) at.choix = dalles.length ? 'd:0' : 'p:256x64';
   s.value = at.choix;
 }

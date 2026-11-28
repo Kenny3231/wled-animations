@@ -4,7 +4,7 @@ Réalisé par domo-lab31 - Kenny3231
 
 Application locale pour fabriquer de bons GIF de dalles LED : importer une
 vidéo, un GIF, un GIF ou sticker Giphy, un GIF Tenor ou le lien d'un autre site, le retoucher image par image, l'adapter à la
-taille d'une dalle (32×8, 128×64, 256×64 ou autre), se faire aider par une IA,
+taille d'une dalle (32×8, 128×64, 256×64, 128×128 ou autre), se faire aider par une IA,
 et l'essayer en direct sur une ou plusieurs dalles avant et après sauvegarde.
 
 ## Lancer

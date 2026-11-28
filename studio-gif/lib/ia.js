@@ -38,7 +38,7 @@ const SCHEMA = {
   }
 };
 
-const SYSTEME = `Tu aides a retoucher des GIF pour des matrices LED (dalles de 32x8 a 256x64 pixels).
+const SYSTEME = `Tu aides a retoucher des GIF pour des matrices LED (dalles de 32x8 a 256x64 pixels, ou carrees comme 128x128).
 Tu recois l'image courante du GIF, sa taille, le nombre d'images et la consigne de l'utilisateur.
 Tu ne dessines pas : tu reponds par un plan d'operations que l'outil applique, dans l'ordre.
 Coordonnees en pixels de la taille d'origine annoncee, origine en haut a gauche. Indices d'images a partir de 0.
