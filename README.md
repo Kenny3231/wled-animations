@@ -2,10 +2,19 @@
 
 Réalisé par domo-lab31 - Kenny3231
 
-241 animations pixel pour une dalle 32 colonnes × 8 lignes (256 LEDs),
-en GIF natifs ou diffusées en UDP temps réel. Pas d'usermod à recompiler,
-pas de firmware à reflasher. Les animations sont rangées par format de
-dalle : le pack 32 × 8 est le premier, les autres formats suivront.
+241 animations pixel pour dalles WLED, en GIF natifs ou diffusées en UDP
+temps réel. Pas d'usermod à recompiler, pas de firmware à reflasher. Les
+animations sont rangées par format de dalle, trois packs aujourd'hui :
+
+- **32 × 8** (256 LEDs) — le pack historique, piloté par Home Assistant.
+- **128 × 64** (8192 LEDs, dalle HUB75) — les mêmes 241 animations, mêmes
+  identifiants et mêmes thèmes, entièrement redessinées : texte vectoriel
+  lissé, formes anti-crénelées, lueurs, et des boucles GIF exactes. Pour
+  l'instant sur le site seulement ; Home Assistant suivra.
+- **256 × 64** (16384 LEDs, deux dalles 128 × 64 côte à côte) — les mêmes
+  animations recomposées pour le format 4:1 : scènes panoramiques, visuel et
+  texte côte à côte, plus **20 personnages** qui n'existent que sur ce format
+  pour l'instant (13 Pokémon, 7 Mario & Cie). Site seulement, comme le 128 × 64.
 
 ---
 
@@ -15,6 +24,8 @@ dalle : le pack 32 × 8 est le premier, les autres formats suivront.
 |---|---|
 | `packs/32x8/wled-animations.js` | **La source de vérité.** Moteur 32×8, polices pixel, sprites, les 241 animations. Calcul pur, aucune E/S. |
 | `packs/32x8/categories.json` | Le classement par thème, repris par la galerie et le catalogue. |
+| `packs/128x64/` | Le pack 128 × 64 : même structure (moteur, catégories, retirées). Son moteur ajoute une police vectorielle (`vtext`), des formes anti-crénelées, du bruit périodique et un bloom. |
+| `packs/256x64/` | Le pack 256 × 64 : même moteur que le 128 × 64, en 256 de large. |
 | `site/gallery.html` | Gabarit de la galerie. Le moteur y est injecté au build, jamais recopié. |
 | `scripts/test.js` | Garde-fous : identifiants, métadonnées, catégories, 20 s de rendu par animation. |
 | `scripts/build.js` | Construit `dist/` : galerie, catalogue du hub, GIF. |
@@ -32,13 +43,16 @@ mêmes fonctions de rendu : un seul fichier, injecté ou copié tel quel.
 npm install          # une seule dépendance : gifenc
 npm test             # vérifie les 241 animations
 npm run preview -- norris toulon   # planche PNG pour relire des animations
+npm run preview -- --pack 128x64 norris   # la même chose sur le pack 128 × 64
 npm run build        # construit dist/ : galerie, catalogue, GIF
 npm run sync-hub     # recopie le moteur dans l'add-on wled-hub/
 ```
 
-Après `npm run build`, `dist/index.html` est la galerie complète : recherche,
-filtres par thème, GIF à télécharger, YAML Home Assistant à copier. Elle
-fonctionne hors ligne.
+Après `npm run build`, `dist/index.html` est la galerie complète du pack
+32 × 8, `dist/128x64.html` et `dist/256x64.html` celles des grandes
+dalles (un menu passe de l'une à l'autre) : recherche, filtres par thème, GIF à télécharger, YAML Home
+Assistant à copier. Elles fonctionnent hors ligne. La sélection est gardée
+à part pour chaque format.
 
 ---
 
@@ -105,7 +119,7 @@ Cloudflare Pages : la galerie en page d'accueil, et à côté le catalogue que
 le hub ira lire. Une animation cassée n'arrive donc jamais sur le site.
 
 ```
-index.json                      { "32x8": "packs/32x8/index.json" }
+index.json                      { "32x8": "packs/32x8/index.json", "128x64": … }
 packs/32x8/index.json           catégories, métadonnées, empreintes SHA-256
 packs/32x8/wled-animations.js   le moteur du pack
 packs/32x8/gif/<id>.gif         un GIF par animation, 25 fps, 128 couleurs
@@ -183,11 +197,19 @@ publication).
    et liste des retirées voyagent ensemble).
 6. Commit et push : le site se met à jour tout seul.
 
+Sur les packs 128 × 64 et 256 × 64, même chose dans leur dossier, avec deux règles en
+plus : chaque animation porte son `clip` (le raccourci `P()` le pose et
+promet une boucle exacte), et elle reste sous ~2 ms par image (~4 ms en
+256 × 64), car la
+galerie en anime une vingtaine à la fois.
+
 ### Fan-art
 
 Les animations évoquent des univers dont les noms et logos appartiennent à
 leurs détenteurs (F1, écuries et pilotes, clubs du Top 14, Champions Cup,
-Marvel, jeux vidéo…). C'est du fan-art non officiel, sans lien avec eux.
+Marvel, jeux vidéo, Pokémon, Nintendo, Lapins Crétins…). C'est du fan-art
+non officiel, dessiné pour ce projet, sans lien avec eux ni aucun fichier
+tiré de leurs jeux.
 
 ---
 
@@ -298,6 +320,61 @@ Vérifie l'espace restant dans PixelForge avant de téléverser.
 
 ---
 
+## DDP Studio — envoyer vers une dalle sans WLED
+
+Pour le firmware ESP32 HUB75 maison (sans WLED), qui reçoit en **DDP**
+(UDP 4048). Un navigateur ne sait pas émettre de l'UDP : un petit serveur
+local sert la page, calcule les images avec le moteur du pack et les pousse
+vers l'IP de la dalle.
+
+```bash
+npm run ddp                 # page sur http://127.0.0.1:8090
+npm run ddp -- --lan        # accessible aussi depuis le téléphone, sur le réseau local
+```
+
+Dans la page : ajoute une dalle (nom, IP, port, taille), choisis une
+animation dans n'importe quel pack, **Envoyer**. Les dalles et les
+réglages sont gardés dans le navigateur ; plusieurs dalles peuvent jouer
+en même temps.
+
+**Depuis la console**, sans la page :
+
+```bash
+npm run ddp -- --liste                                  # identifiants du pack 256x64
+npm run ddp -- --ip 192.168.1.50 --anim pikachu         # une animation en boucle
+npm run ddp -- --ip 192.168.1.50 --tout --duree 8       # tout le pack, 8 s chacune
+npm run ddp -- --ip 192.168.1.50 --pack 32x8 --anim max # un autre pack, agrandi
+npm run ddp -- --ip 192.168.1.50 --gif C:\gifs\essai.gif --fps 25 # un fichier GIF en boucle
+```
+
+Un GIF doit déjà tenir dans la dalle (`--dalle`, 256x64 par défaut) : plus
+petit, il est agrandi au facteur entier ; plus grand, il est refusé.
+`dmd_gif_converter` sort au plus 25 img/s : `--fps 25` évite les à-coups
+des 30 img/s par défaut.
+
+Réglages possibles : `--fps`, `--gamma`, `--lumiere 0.5`, `--placement gauche`,
+`--port-ddp`, `--texte "BONJOUR"` (pour `message`). **Ctrl+C** éteint la dalle.
+
+Ce que fait l'émetteur, d'après le contrat du firmware :
+
+- **Trame entière à chaque image** : le firmware ne connaît que sa trame
+  logique (256 × 64, ligne par ligne depuis le haut-gauche) et ne l'efface
+  pas. Une animation plus petite est agrandie au facteur entier qui tient
+  (32 × 8 → × 8), puis placée au centre, à gauche, à droite ou répétée.
+- **35 paquets de 1440 octets** pour une 256 × 64, drapeau PUSH sur le
+  dernier : l'image s'affiche à ce moment-là.
+- **Gamma appliqué ici** (2,2 par défaut) : le firmware n'en fait pas.
+- **Rafales espacées** (6 paquets puis 300 µs par défaut) : la file de
+  réception de l'ESP32 n'est pas encore mesurée. Si l'image se déchire,
+  baisse la rafale ou allonge la pause, et compare les `paquets/s` affichés
+  par la carte à 35 × images/s.
+
+Le serveur n'écoute que sur 127.0.0.1 sans `--lan`, n'émet que vers des
+adresses IPv4 privées, refuse les requêtes qui ne sont pas du JSON et les
+noms d'hôte inconnus (protection contre le *DNS rebinding*).
+
+---
+
 ## Deux voies possibles
 
 **Voie GIF — recommandée pour tout ce qui est décoratif.** WLED sait lire des
@@ -357,7 +434,12 @@ node tools/export-gif.js                      # toutes, en 32x8, 25 fps
 node tools/export-gif.js --anim max --num 1         # une seule, numéro 1
 node tools/export-gif.js --scale 2 --out gif-16x64  # pour une dalle 16x64
 node tools/export-gif.js --fps 20 --colors 64       # plus léger
+node tools/export-gif.js --pack 128x64              # le pack 128x64, dans gif-128x64/
 ```
+
+Un GIF 128 × 64 pèse bien plus lourd (de l'ordre de 400 Ko pour les feux
+de départ) : sur ESP32, compte quelques animations seulement, ou passe
+par le streaming UDP.
 
 Le GIF code son délai en centièmes de seconde : **20, 25 et 50 fps tombent
 juste**, les autres valeurs sont arrondies et l'animation joue à une cadence

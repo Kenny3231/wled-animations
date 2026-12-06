@@ -14,7 +14,8 @@
     "sync-hub": "node scripts/sync-hub.js",
     "gif": "node tools/export-gif.js",
     "player": "node tools/wled-player.js",
-    "preview": "node scripts/preview.js"
+    "preview": "node scripts/preview.js",
+    "ddp": "node tools/ddp-studio/server.js"
   },
   "engines": {
     "node": ">=18"

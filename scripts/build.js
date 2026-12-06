@@ -4,7 +4,8 @@
    Realise par domo-lab31 - Kenny3231
 
    dist/
-     index.html                     la galerie, autonome (marche hors ligne)
+     index.html                     la galerie du pack 32x8, autonome (hors ligne)
+     <geo>.html                     la galerie de chaque autre pack (128x64.html)
      index.json                     { "32x8": "packs/32x8/index.json", ... }
      packs/<geo>/index.json         metadonnees, categories, empreintes
      packs/<geo>/retirees.json      animations retirees, relu par le hub
@@ -54,13 +55,14 @@ const ecrire = (f, data) => {
   fs.writeFileSync(f, data);
 };
 const json = o => JSON.stringify(o, null, 2) + '\n';
+const aire = geo => geo.split('x').reduce((p, v) => p * v, 1);
 
 fs.rmSync(DIST, { recursive: true, force: true });
 
 const packs = fs.readdirSync(PACKS, { withFileTypes: true })
   .filter(d => d.isDirectory() && /^\d+x\d+$/.test(d.name))
   .map(d => d.name)
-  .sort();
+  .sort((a, b) => aire(a) - aire(b));   // du plus petit format au plus grand
 
 const racine = {};
 const RETIREES = {};
@@ -85,10 +87,9 @@ for(const geo of packs){
 
   ecrire(path.join(out, 'wled-animations.js'), engine);
 
-  // L'encodeur GIF est calibre sur le pack 32x8 (sa table de durees et
-  // son moteur). Un nouveau format aura d'abord besoin de sa propre table.
-  const gif = !NO_GIF && geo === '32x8' ? require(path.join(ROOT, 'tools', 'export-gif.js')) : null;
-  if(!NO_GIF && !gif) console.warn(`  ${geo} : pas encore d'export GIF pour ce format, GIF sautes`);
+  // Le pack 32x8 a sa table de durees (CLIPS) ; les autres declarent un
+  // `clip` dans chaque animation. export-gif.js sait lire les deux.
+  const gif = NO_GIF ? null : require(path.join(ROOT, 'tools', 'export-gif.js'));
 
   let poids = 0;
   const animations = L.ANIMS.filter(a => !retirees.has(a.id)).map(a => {
@@ -98,7 +99,7 @@ for(const geo of packs){
     };
     if(a.opt) e.opt = a.opt;
     if(gif){
-      const r = gif.encodeGif(a.id, undefined, GIF_CFG);
+      const r = gif.encodeGif(a.id, undefined, Object.assign({ pack: geo }, GIF_CFG));
       ecrire(path.join(out, 'gif', a.id + '.gif'), r.bytes);
       poids += r.bytes.length;
       e.gif = { file: `gif/${a.id}.gif`, sha256: sha256(r.bytes), size: r.bytes.length,
@@ -125,16 +126,30 @@ for(const geo of packs){
 
 ecrire(path.join(DIST, 'index.json'), json(racine));
 
-let empreinteScript = null;
+const empreintes = [];
+const pages = [];
 
-/* ═══ GALERIE ═════════════════════════════════════════════════════════ */
-{
-  const geo    = '32x8';
+/* ═══ GALERIES ════════════════════════════════════════════════════════
+   Une page par pack, meme gabarit : index.html pour le 32x8 (l'adresse
+   historique), <geo>.html pour les autres. Un menu passe de l'une a l'autre. */
+const pageDe  = geo => geo === '32x8' ? 'index.html' : geo + '.html';
+const libelle = geo => geo.replace('x', ' × ');
+const esc     = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+for(const geo of packs){
   const engine = fs.readFileSync(path.join(PACKS, geo, 'wled-animations.js'), 'utf8');
   const cats   = JSON.parse(fs.readFileSync(path.join(PACKS, geo, 'categories.json'), 'utf8')).categories;
-  const { CLIPS } = require(path.join(ROOT, 'tools', 'export-gif.js'));
+  const L      = require(path.join(PACKS, geo, 'wled-animations.js'));
+  const CLIPS  = geo === '32x8' ? require(path.join(ROOT, 'tools', 'export-gif.js')).CLIPS : {};
   const d = new Date(), p2 = n => String(n).padStart(2, '0');
   const date = `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const formats = packs.map(g => {
+    const [w, h] = g.split('x').map(Number);
+    return `<a class="pill" href="${pageDe(g)}"${g === geo ? ' aria-current="page"' : ''}>${libelle(g)} · ${w * h} LEDs</a>`;
+  }).join('');
+  // Tailles d'export : la taille native, puis des agrandissements entiers
+  // pour les petites dalles seulement (32x8 -> 64x16, 96x24).
+  const tailles = [1, 2, 3].filter(k => k === 1 || L.W * k <= 96).map(k =>
+    `<option value="${k}">${L.W * k} × ${L.H * k}${k === 1 ? ' — natif' : ''}</option>`).join('');
 
   if(engine.includes('</script')) throw new Error('le moteur contient « </script », il casserait la page');
 
@@ -148,22 +163,27 @@ let empreinteScript = null;
     .replace('/*@@CATEGORIES@@*/[]', () => JSON.stringify(cats))
     .replace('/*@@RETIREES@@*/[]', () => JSON.stringify(RETIREES[geo] || []))
     .replace(/@@DEPOT@@/g, () => DEPOT)
+    .replace(/@@GEO_LABEL@@/g, () => esc(libelle(geo)))
+    .replace(/@@GEO@@/g, () => geo)
+    .replace('@@FORMATS@@', () => formats)
+    .replace('@@TAILLES@@', () => tailles)
     .replace('@@DATE@@', () => date);
 
-  const reste = html.match(/@@[A-Z]+@@/g);
+  const reste = html.match(/@@[A-Z_]+@@/g);
   if(reste) throw new Error('marqueurs non remplaces dans la galerie : ' + reste.join(', '));
 
   // Compilation a blanc du script de la page : une declaration en double
   // entre le moteur et l'UI ferait une page blanche sans autre signal.
   const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
-  new vm.Script(script, { filename: 'dist/index.html' });
+  new vm.Script(script, { filename: 'dist/' + pageDe(geo) });
 
-  ecrire(path.join(DIST, 'index.html'), html);
+  ecrire(path.join(DIST, pageDe(geo)), html);
   // Empreinte du script embarque : la politique de contenu n'autorisera que
-  // lui. Le site ne charge aucune ressource exterieure, donc tout le reste
-  // peut etre interdit.
-  empreinteScript = 'sha256-' + crypto.createHash('sha256').update(script, 'utf8').digest('base64');
-  console.log(`  galerie : dist/index.html (${(html.length / 1024).toFixed(0)} Ko)`);
+  // les scripts des galeries. Le site ne charge aucune ressource exterieure,
+  // donc tout le reste peut etre interdit.
+  empreintes.push("'sha256-" + crypto.createHash('sha256').update(script, 'utf8').digest('base64') + "'");
+  pages.push(pageDe(geo));
+  console.log(`  galerie : dist/${pageDe(geo)} (${(html.length / 1024).toFixed(0)} Ko)`);
 }
 
 /* ═══ EN-TETES CLOUDFLARE PAGES ═══════════════════════════════════════
@@ -176,7 +196,7 @@ let empreinteScript = null;
    ne peut l'afficher dans un cadre, et rien n'est envoye ailleurs. */
 const csp = [
   "default-src 'self'",
-  "script-src '" + empreinteScript + "'",
+  "script-src " + empreintes.join(' '),
   "style-src 'self' 'unsafe-inline'",     // feuille embarquee et pastilles de couleur
   "img-src 'self' data: blob:",           // apercus et GIF fabriques dans la page
   "connect-src 'self'",
@@ -194,8 +214,9 @@ ecrire(path.join(DIST, '_headers'), [
   '  Cross-Origin-Opener-Policy: same-origin',
   '/',
   '  Content-Security-Policy: ' + csp,
-  '/index.html',
-  '  Content-Security-Policy: ' + csp,
+  // Cloudflare sert aussi chaque page sans son extension .html
+  ...pages.flatMap(p => [p, p.replace(/.html$/, '')]).filter(p => p !== 'index')
+    .flatMap(p => ['/' + p, '  Content-Security-Policy: ' + csp]),
   '/index.json',
   '  Access-Control-Allow-Origin: *',
   '  Cache-Control: public, max-age=300',

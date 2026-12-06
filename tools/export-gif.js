@@ -17,12 +17,14 @@
      node export-gif.js --anim max               une seule animation
      node export-gif.js --scale 2 --out gif16x64 pour une dalle 16x64
      node export-gif.js --fps 20 --colors 64     plus leger
+     node export-gif.js --pack 128x64            le pack de la dalle 128x64
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 
 const fs   = require('fs');
 const path = require('path');
-const L    = require(path.join(__dirname, '..', 'packs', '32x8', 'wled-animations.js'));
+/* Un moteur par format de dalle : packs/<geo>/wled-animations.js. */
+const lib = geo => require(path.join(__dirname, '..', 'packs', geo || '32x8', 'wled-animations.js'));
 
 let gifenc;
 try {
@@ -35,6 +37,8 @@ try {
 const { GIFEncoder, quantize, applyPalette } = gifenc;
 
 /* ═══ DUREE ET BOUCLE PAR ANIMATION ═══════════════════════════════════
+   Table propre au pack 32x8 ; les autres packs declarent un `clip` dans
+   chaque animation.
    seconds : duree exportee.
    exact   : true  -> l'animation est rigoureusement periodique sur cette
                       duree, la boucle GIF est parfaite, aucun fondu.
@@ -193,15 +197,15 @@ const FADE = 0.35;   // secondes de fondu de chaque cote quand exact = false
  * l'animation declare elle-meme (`clip`, pour les lots recents), sinon 8 s
  * avec fondu.
  */
-function clipFor(id){
-  const a = L.getAnim(id);
-  return CLIPS[id] || (a && a.clip) || { seconds: 8, exact: false };
+function clipFor(id, geo = '32x8'){
+  const a = lib(geo).getAnim(id);
+  return (geo === '32x8' && CLIPS[id]) || (a && a.clip) || { seconds: 8, exact: false };
 }
 
 /* ═══ RENDU ═══════════════════════════════════════════════════════════ */
 
 /**
- * Convertit le buffer logique 32x8 en RGBA, avec agrandissement entier
+ * Convertit le buffer logique de la dalle en RGBA, avec agrandissement entier
  * au plus proche voisin (le pixel art reste net, aucun flou).
  *
  * `k` est le facteur de fondu, applique ICI et non en amont : c'est ce qui
@@ -210,7 +214,7 @@ function clipFor(id){
  * borne ET arrondit. Tronquer (| 0) donnerait des pixels differents de 1,
  * donc une palette differente, donc des fichiers differents.
  */
-function toRGBA(buf, k, scale, out){
+function toRGBA(L, buf, k, scale, out){
   const W = L.W, H = L.H, ow = W * scale;
   for(let y = 0; y < H; y++){
     for(let x = 0; x < W; x++){
@@ -229,8 +233,9 @@ function toRGBA(buf, k, scale, out){
 }
 
 /** Rend toutes les images d'une animation, fondu compris. */
-function renderFrames(id, opts, fps, scale){
-  const clip = clipFor(id);
+function renderFrames(id, opts, fps, scale, geo = '32x8'){
+  const L = lib(geo);
+  const clip = clipFor(id, geo);
   const n = Math.round(clip.seconds * fps);
   const dt = 1 / fps;
   const inst = L.createInstance(id, opts);
@@ -247,7 +252,7 @@ function renderFrames(id, opts, fps, scale){
       else if(t > clip.seconds - FADE) k = Math.max(0, (clip.seconds - t) / FADE);
     }
 
-    frames.push(toRGBA(inst.buf, k, scale, new Uint8ClampedArray(ow * oh * 4)));
+    frames.push(toRGBA(L, inst.buf, k, scale, new Uint8ClampedArray(ow * oh * 4)));
   }
   return { frames, width: ow, height: oh, seconds: clip.seconds, exact: clip.exact };
 }
@@ -271,7 +276,7 @@ function buildPalette(frames, colors){
 }
 
 function encodeGif(id, opts, cfg){
-  const { frames, width, height, seconds, exact } = renderFrames(id, opts, cfg.fps, cfg.scale);
+  const { frames, width, height, seconds, exact } = renderFrames(id, opts, cfg.fps, cfg.scale, cfg.pack);
   const palette = buildPalette(frames, cfg.colors);
   const delay   = Math.round(1000 / cfg.fps);   // gifenc attend des millisecondes
 
@@ -316,6 +321,7 @@ function main(){
     console.log(`
   export-gif.js — encode les animations en GIF pour WLED
 
+    --pack <geo>    format de dalle, defaut 32x8 (ou 128x64)
     --anim <id>     une seule animation (defaut : toutes)
     --fps <n>       images par seconde, defaut 25
                     Le GIF stocke le delai en centiemes de seconde :
@@ -323,7 +329,7 @@ function main(){
     --scale <n>     agrandissement entier, defaut 1
                     2 -> 64x16, pour une dalle 16x64
     --colors <n>    taille de la palette, defaut 128 (max 256)
-    --out <dir>     dossier de sortie, defaut ./gif
+    --out <dir>     dossier de sortie, defaut ./gif (./gif-<geo> hors 32x8)
     --num <n>       numero de Verstappen : 3 (2026), 33 ou 1
 
   Exemples
@@ -335,11 +341,19 @@ function main(){
     return;
   }
 
+  const pack = args.pack || '32x8';
+  if(!fs.existsSync(path.join(__dirname, '..', 'packs', pack, 'wled-animations.js'))){
+    console.error(`
+  Pack inconnu : ${pack}
+`); process.exit(1);
+  }
+  const L = lib(pack);
   const cfg = {
+    pack,
     fps:    args.fps    ? parseInt(args.fps, 10)    : 25,
     scale:  args.scale  ? parseInt(args.scale, 10)  : 1,
     colors: args.colors ? parseInt(args.colors, 10) : 128,
-    out:    args.out    || path.join(__dirname, '..', 'gif'),
+    out:    args.out    || path.join(__dirname, '..', pack === '32x8' ? 'gif' : 'gif-' + pack),
   };
 
   if((1000 / cfg.fps) % 10 !== 0){

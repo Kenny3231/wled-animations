@@ -21,7 +21,11 @@ const DST  = path.join(ROOT, 'wled-hub', 'wled-animations.js');
 // (option site_url) : la copie embarquee ne sert que hors ligne.
 let change = false;
 const pack = f => [path.join(ROOT, 'packs', '32x8', f), path.join(ROOT, 'wled-hub', f)];
-for(const [src, dst] of [[SRC, DST], pack('categories.json'), pack('retirees.txt')]){
+// Packs natifs des grandes dalles (le hub les joue tels quels sur une dalle de cette taille).
+const natifs = ['128x64', '256x64'].flatMap(k => ['wled-animations.js', 'categories.json', 'retirees.txt']
+  .map(f => [path.join(ROOT, 'packs', k, f), path.join(ROOT, 'wled-hub', 'packs', k, f)]));
+for(const [src, dst] of [[SRC, DST], pack('categories.json'), pack('retirees.txt'), ...natifs]){
+  fs.mkdirSync(path.dirname(dst), { recursive:true });
   const avant = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
   if(avant && avant.equals(fs.readFileSync(src))) continue;
   fs.copyFileSync(src, dst); change = true;

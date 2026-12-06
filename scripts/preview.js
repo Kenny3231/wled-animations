@@ -11,7 +11,7 @@
      node scripts/preview.js max rbr            des identifiants
      node scripts/preview.js 'iron*'            un prefixe
      node scripts/preview.js cat:top14          une categorie
-     options : --frames 6  --scale 6  --until 3.4  --out preview/planche.png
+     options : --pack 128x64  --frames 6  --scale 6  --until 3.4  --out preview/planche.png
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 
@@ -20,15 +20,18 @@ const path = require('path');
 const zlib = require('zlib');
 
 const ROOT = path.join(__dirname, '..');
-const L    = require(path.join(ROOT, 'packs', '32x8', 'wled-animations.js'));
-const { clipFor } = require(path.join(ROOT, 'tools', 'export-gif.js'));
-const cats = JSON.parse(fs.readFileSync(path.join(ROOT, 'packs', '32x8', 'categories.json'), 'utf8')).categories;
 
 /* ── arguments ── */
 const args = process.argv.slice(2);
 const opt  = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args.splice(i, 2)[1] : d; };
+const PACK = opt('pack', '32x8');
+if(!fs.existsSync(path.join(ROOT, 'packs', PACK, 'wled-animations.js'))){ console.error('pack inconnu : ' + PACK); process.exit(1); }
+const L    = require(path.join(ROOT, 'packs', PACK, 'wled-animations.js'));
+const { clipFor } = require(path.join(ROOT, 'tools', 'export-gif.js'));
+const cats = JSON.parse(fs.readFileSync(path.join(ROOT, 'packs', PACK, 'categories.json'), 'utf8')).categories;
 const FRAMES = parseInt(opt('frames', '6'), 10);
-const SCALE  = parseInt(opt('scale', '6'), 10);
+// Sur une grande dalle une LED de 3 px suffit : la planche reste lisible.
+const SCALE  = parseInt(opt('scale', L.W > 32 ? '3' : '6'), 10);
 const OUT    = opt('out', path.join(ROOT, 'preview', 'planche.png'));
 const UNTIL  = parseFloat(opt('until', '0')) || Infinity;   // ne capturer que les N premieres secondes
 
@@ -52,7 +55,7 @@ const HEIGHT = ids.length * ROWH - GAP;
 const img = Buffer.alloc(WIDTH * HEIGHT * 3, 12);
 
 ids.forEach((id, row) => {
-  const clip = clipFor(id), inst = L.createInstance(id);
+  const clip = clipFor(id, PACK), inst = L.createInstance(id);
   const total = Math.round(Math.min(clip.seconds, UNTIL) * FPS);
   const want = Array.from({ length: FRAMES }, (_, k) => Math.floor((k + 0.5) * total / FRAMES));
   let f = 0;
@@ -62,8 +65,10 @@ ids.forEach((id, row) => {
     for(let y = 0; y < L.H; y++) for(let x = 0; x < L.W; x++){
       const s = (y * L.W + x) * 3;
       const c = [0, 1, 2].map(k => Math.max(0, Math.min(255, Math.round(buf[s + k]))));
-      // une LED = un carre plein avec une marge sombre, lisible a toute echelle
-      for(let dy = 1; dy < SCALE; dy++) for(let dx = 1; dx < SCALE; dx++){
+      // une LED = un carre plein avec une marge sombre ; sous l'echelle 4 la
+      // marge mangerait l'image, les pixels sont alors pleins
+      const m = SCALE >= 4 ? 1 : 0;
+      for(let dy = m; dy < SCALE; dy++) for(let dx = m; dx < SCALE; dx++){
         const px = col * (FW + GAP) + x * SCALE + dx, py = row * ROWH + y * SCALE + dy;
         const o = (py * WIDTH + px) * 3;
         img[o] = Math.max(c[0], 14); img[o + 1] = Math.max(c[1], 14); img[o + 2] = Math.max(c[2], 18);

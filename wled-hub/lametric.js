@@ -27,7 +27,7 @@ const path  = require('path');
 
 const HOTE   = 'developer.lametric.com';
 const TAILLE_MAX   = 2 * 1024 * 1024;   // reponse : 2 Mo suffisent largement
-const PIXELS_MAX   = 256 * 256;         // une icone fait 8x8, sa vignette 45x45
+const PIXELS_MAX   = 512 * 512;         // une icone fait 8x8, sa vignette 45x45 ; les logos d'equipes du direct montent a 500 px
 const INFLATE_MAX  = 4 * 1024 * 1024;   // borne la decompression (bombe zip)
 const REDIRECTIONS = 3;
 const CACHE_MAX    = 2000;              // icones gardees sur disque
@@ -99,7 +99,9 @@ async function rechercher(opt){
 /* ═══ DECODAGE PNG ════════════════════════════════════════════════════
    Suffisant pour ce que sert LaMetric : profondeur 8, non entrelace.
    Les cinq filtres de ligne de la specification sont geres.            */
-function decodePNG(buf){
+/** max : { pixels, inflate } pour relever les bornes (logos d'equipes, voir live/logos.js). */
+function decodePNG(buf, max){
+  max = max || {};
   if(buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47)
     throw new Error('ce n est pas un PNG');
   let i = 8, ihdr = null, palette = null, alphaPal = null;
@@ -123,9 +125,9 @@ function decodePNG(buf){
   const canaux = { 0:1, 2:3, 3:1, 4:2, 6:4 }[ihdr.couleur];
   if(!canaux) throw new Error('PNG type couleur ' + ihdr.couleur + ' non gere');
 
-  if(!(ihdr.w > 0 && ihdr.h > 0) || ihdr.w * ihdr.h > PIXELS_MAX)
+  if(!(ihdr.w > 0 && ihdr.h > 0) || ihdr.w * ihdr.h > (max.pixels || PIXELS_MAX))
     throw new Error('PNG de ' + ihdr.w + 'x' + ihdr.h + ' : hors des tailles attendues');
-  const brut = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: INFLATE_MAX });
+  const brut = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: max.inflate || INFLATE_MAX });
   const w = ihdr.w, h = ihdr.h, pas = w * canaux;
   const lignes = Buffer.alloc(h * pas);
 

@@ -79,6 +79,12 @@ panels:
 Le `mapping` se calibre avec `wled-player.js --test corners` (voir le README
 du dossier principal) **avant** de lancer l'add-on.
 
+`fps` (facultatif, par panneau) plafonne la cadence envoyée à cette dalle. Sans
+réglage, une dalle de plus de 8 192 LED reçoit 24 images/s : un ESP32-S3 qui
+pilote une matrice HUB75 256×64 plafonne vers 25. Les grandes dalles reçoivent
+aussi leurs paquets par lots de 3 espacés : en rafale, la file UDP de l'ESP32
+déborde et la moitié des images se perdent (saccades).
+
 **Panneaux plus grands que 32×8.** La bibliothèque rend en 32×8 et l'add-on
 agrandit par un facteur entier au plus proche voisin. Un 64×16 reçoit donc le
 rendu doublé, net et sans flou. Pour des formats carrés (16×16, 32×32) le
@@ -180,6 +186,42 @@ Un `mqtt out` sur `wledhub/<panneau>/flash` avec pour charge utile
 `{"animation":"porte"}`. Le flow `nodered-flow.json` fourni est importable
 directement (menu ⋮ → Importer).
 
+### Logo animé + message à soi
+
+Les animations de notification (`porte`, `fenetre`…) ont leur texte fixe.
+Pour choisir le message, le logo et la durée, envoie une notification
+`compose` : ses réglages ne valent que pour elle, la composition de la
+carte n'est pas touchée et revient à la fin.
+
+```json
+{"animation":"compose", "compose_text":"PORTE OUVERTE", "icons":[53266],
+ "seconds":8, "text_color":[255,180,60]}
+```
+
+Les icônes sont celles de LaMetric (`/api/icons?q=door`), posées telles
+quelles en 32x8 et agrandies en 128x64 et 256x64.
+
+### Centre de notifications Node-RED
+
+`nodered-notifications.json` ajoute un onglet **Centre de notifications
+WLED** : toutes les notifications passent par un seul nœud, **Catalogue**,
+où chaque événement tient sur une ligne (texte, logo, durée, couleur).
+Sans durée (`secondes: null`), le message reste le temps de défiler une
+fois en entier. À l'import, choisis ton broker MQTT dans le nœud **vers le
+hub**.
+
+- Porte d'entrée, porte terrasse, fenêtre ouverte, message libre.
+- Fenêtre ouverte et lumière des toilettes **depuis X minutes** (`apres`) :
+  si la fenêtre est refermée ou la lumière éteinte avant, rien ne s'affiche.
+- Avancement d'impression par paliers (25, 50, 75 %) et impression terminée.
+
+Pour y brancher un flux existant : après le nœud Home Assistant, un nœud
+**change** qui pose `msg.event` (`porte_entree`, `fenetre_oubliee`…, et
+`msg.nom` pour une fenêtre), puis un **link out** vers **Notifier WLED**.
+`msg.payload` garde l'état (`on`/`off`, ou le pourcentage). Des boutons
+d'essai sont dans l'onglet. En haut du Catalogue, `BASE` et `DALLES` disent
+où afficher (`wledhub` pour l'add-on du magasin).
+
 ---
 
 ## Choisir ses animations
@@ -249,6 +291,66 @@ node hub.js
 
 Sans `mqtt_host`, seule l'API HTTP est active — suffisant pour piloter depuis
 Node-RED.
+
+---
+
+## Direct rugby et F1
+
+Le hub suit Home Assistant tout seul (WebSocket du Superviseur, aucune
+automatisation à écrire) et pilote la dalle pendant un match ou une course.
+
+Prérequis : l'intégration **rugby_live** (match suivi : choisis le match ou tes
+équipes dans `select.rugby_live_match_suivi`) et/ou **f1_sensor**. Les
+identifiants d'entités attendus sont dans la table `ENT` de `live/ha.js`.
+
+Par dalle, deux entités :
+
+| Entité | Rôle |
+|---|---|
+| `select.<panneau>_direct` | Arrêt, Auto, Rugby ou F1 |
+| `text.<panneau>_pilote_suivi` | TLA du pilote F1 mis en avant (3 lettres, `VER` par défaut) |
+| `sensor.<panneau>_direct_en_cours` | ce qui est affiché, ou « Aucun » |
+
+- **Auto** : rugby si le match suivi est en cours, sinon F1 si une session est
+  en cours, sinon la dalle garde son animation. Un match ou une course terminé
+  n'est pas relancé.
+- **Rugby** / **F1** : suit toujours ce sport, même avant le coup d'envoi.
+- **Arrêt** : rend la dalle si le hub l'avait lancé.
+- Choisir une animation à la main quitte le direct et remet le mode sur Arrêt.
+- Le mode est gardé (`/data/live.json`). API : `GET/POST /api/panel/<id>/follow`
+  `{"mode":"auto","driver":"VER"}`.
+
+### Pendant une course de F1
+
+Avant le départ, la dalle montre la grille de départ et le décompte. Ensuite
+(les décalages de `f1_sensor` sont pris en compte) :
+
+- **Départ** : cinq feux rouges puis « LIGHTS OUT ».
+- **Bandeaux** (photo du pilote ou icône, texte en français, coupé sur
+  plusieurs lignes et centré si besoin) : pénalités et enquêtes, messages de la
+  direction de course, meilleur tour, dernier tour, limites de piste,
+  incident en piste, risque de pluie (≥ 40 %), mode dépassement.
+- **Pilote favori** : abandon, entrée aux stands (« AUX STANDS ») et arrêt
+  terminé avec le pneu monté. Chaque bandeau n'est annoncé qu'une fois.
+- **Page favori** : position, écart au leader, au pilote devant et derrière.
+- **Safety car / VSC** : l'état est relu dans les messages de la direction de
+  course, pour ne pas rester bloqué si la fin du VSC est arrivée pendant un
+  décalage.
+
+Capteurs lus en plus (voir `ENT` dans `live/ha.js`) : `f1_session_rain_risk`,
+`f1_session_overtake_mode`, `f1_officials_investigations_penalties`,
+`f1_officials_controle_de_course`, `f1_officials_track_limits`,
+`f1_session_f1_on_track_incident`.
+
+### Écran d'accueil (mode Infos)
+
+Heure, météo, prochain match et prochaine séance F1. Une séance passée n'est
+plus proposée : dès que `f1_sensor` indique la séance terminée, puis au bout de
+2 h (course, sprint) ou 1 h 15 (essais, qualifs).
+
+Hors Superviseur, renseigne `ha_url` (`http://hôte:8123`) et `ha_token` (jeton
+d'accès longue durée) dans `config.json` ; sans l'un ni l'autre, le suivi est
+inactif et le reste du hub fonctionne normalement. Il demande Node 22 ou plus.
 
 ---
 

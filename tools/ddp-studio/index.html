@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DDP Studio</title>
+<style>
+:root{
+  --bg:#07080b; --surface:#0e1016; --surface2:#151923; --line:#1f232e; --line2:#2b3140;
+  --txt:#e7e9f0; --muted:#a0a7b8; --accent:#ff4d2e; --ok:#35d07f; --err:#ff6b6b;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace; --r:12px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--txt);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:1400px;margin:0 auto;padding:18px 16px 40px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:24px;letter-spacing:-.02em}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:13px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px}
+.layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:16px}
+input,select,button{font:inherit;color:var(--txt);background:var(--surface2);border:1px solid var(--line2);border-radius:8px;padding:7px 9px;min-width:0}
+input[type=range]{padding:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:#d93a1c;border-color:#d93a1c;color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dalle{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 10px;margin-bottom:8px;border-radius:10px}
+.dalle[aria-pressed=true]{border-color:var(--accent);background:#1a1012}
+.dalle b{display:block}
+.dalle small{display:block;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.dalle .st{color:var(--ok);font-size:12px}
+.puce{width:10px;height:10px;border-radius:50%;background:var(--line2)}
+.puce.on{background:var(--ok)}
+.suppr{background:none;border:none;color:var(--muted);padding:2px 6px;font-size:16px}
+.suppr:hover{color:var(--err)}
+.vide{color:var(--muted);font-size:13px;margin-bottom:10px}
+.packs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.packs button[aria-pressed=true],.cats button[aria-pressed=true]{border-color:var(--accent);color:#fff}
+.cats{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
+.cats button{flex:none;white-space:nowrap;font-size:12.5px;padding:5px 9px}
+.liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;max-height:52vh;overflow:auto;padding-right:4px}
+.anim{text-align:left;display:grid;gap:2px;padding:9px 10px}
+.anim[aria-pressed=true]{border-color:var(--accent);background:#1a1012}
+.anim small{color:var(--muted);font-family:var(--mono);font-size:11px}
+.apercu{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:1100px){.apercu{grid-template-columns:1fr}}
+canvas{width:100%;height:auto;image-rendering:pixelated;background:#000;border-radius:8px;border:1px solid var(--line);display:block}
+.desc{color:var(--muted);margin:6px 0 12px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.msg{min-height:20px;font-size:13px;margin-top:8px}
+.msg.ko{color:var(--err)}.msg.ok{color:var(--ok)}
+.note{color:var(--muted);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>DDP <span>Studio</span></h1>
+    <p class="sub">Envoie les animations vers une dalle en DDP (UDP 4048). Les images sont calculées sur ce PC.</p>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <section class="box" aria-labelledby="tDalles">
+        <h2 id="tDalles">Dalles</h2>
+        <div id="dalles"></div>
+        <form id="ajout" class="grid2" autocomplete="off">
+          <label>Nom<input id="aNom" required maxlength="30" placeholder="Salon"></label>
+          <label>Adresse IP<input id="aIp" required placeholder="192.168.1.50" inputmode="decimal"></label>
+          <label>Port<input id="aPort" type="number" min="1" max="65535" value="4048"></label>
+          <label>Trame du firmware<select id="aTaille"><option>256x64</option><option>128x64</option><option>32x8</option></select></label>
+          <button class="primary" type="submit" style="grid-column:1/-1">Ajouter la dalle</button>
+        </form>
+        <p class="note">La trame est la taille que le firmware attend à chaque image, pas celle des
+          animations : le firmware HUB75 attend toujours 256×64. N'importe quel pack s'y envoie, agrandi et placé.</p>
+      </section>
+
+      <section class="box" aria-labelledby="tReg">
+        <h2 id="tReg">Réglages d'envoi</h2>
+        <div class="grid2">
+          <label>Images/s<input id="fps" type="number" min="1" max="60" value="30"></label>
+          <label>Gamma<input id="gamma" type="number" min="1" max="3" step="0.1" value="2.2"></label>
+          <label>Placement<select id="placement">
+            <option value="centre">Centré</option><option value="gauche">À gauche</option>
+            <option value="droite">À droite</option><option value="repete">Répété</option></select></label>
+          <label>Luminosité <output id="brightV">100 %</output><input id="bright" type="range" min="5" max="100" value="100"></label>
+          <label>Paquets par rafale<input id="rafale" type="number" min="0" max="64" value="6"></label>
+          <label>Pause (µs)<input id="pauseUs" type="number" min="0" max="3000" step="50" value="300"></label>
+        </div>
+        <p class="note">Une animation plus petite que la dalle est agrandie au facteur entier qui tient
+          (32×8 → ×8 sur 256×64), puis placée. Le firmware n'applique aucun gamma : il est fait ici.
+          Si l'image se déchire ou saute, baisse la rafale ou allonge la pause.</p>
+      </section>
+    </aside>
+
+    <main>
+      <section class="box" aria-labelledby="tSel">
+        <div class="apercu">
+          <canvas id="ecran" width="256" height="64" aria-label="Aperçu de l'animation choisie"></canvas>
+          <div>
+            <h2 id="tSel">Animation</h2>
+            <b id="selNom">Choisis une animation dans le catalogue</b>
+            <p class="desc" id="selDesc"></p>
+            <div id="selOpts" class="grid2"></div>
+            <div class="acts">
+              <button class="primary" id="envoyer" disabled>Envoyer</button>
+              <button id="arreter" disabled>Arrêter la dalle</button>
+            </div>
+            <p class="msg" id="msg" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="box" aria-labelledby="tListe">
+        <h2 id="tListe">Catalogue</h2>
+        <div class="packs" id="packs" role="group" aria-label="Format des animations"></div>
+        <input id="q" type="search" placeholder="Rechercher : norris, fire, iron…" aria-label="Rechercher une animation" style="width:100%;margin-bottom:10px">
+        <div class="cats" id="cats" role="group" aria-label="Catégories"></div>
+        <div class="liste" id="liste"></div>
+      </section>
+    </main>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

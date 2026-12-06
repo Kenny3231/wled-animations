@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<!-- Apercu des animations du hub WLED : tout tourne dans le navigateur avec le moteur
+     du pack de la dalle (le meme que le hub), un clic montre l'animation en grand,
+     « Envoyer sur la dalle » la lance. Realise par domo-lab31 - Kenny3231 -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aperçu des animations</title>
+<style>
+  :root { --fond:#111318; --carte:#1c1f26; --bord:#2b3040; --txt:#e8eaf0; --doux:#9aa3b5; --accent:#3d8bfd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--fond); color:var(--txt); font:14px/1.4 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--fond); padding:12px 16px 10px; border-bottom:1px solid var(--bord); }
+  .ligne { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:17px; margin:0 12px 0 0; }
+  select, input { background:var(--carte); color:var(--txt); border:1px solid var(--bord); border-radius:8px; padding:7px 10px; font:inherit; }
+  input { flex:1; min-width:160px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .chip { border:1px solid var(--bord); background:var(--carte); color:var(--doux); border-radius:999px; padding:4px 11px; cursor:pointer; font-size:13px; }
+  .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #scene { padding:14px 16px 4px; }
+  #grand { width:100%; max-width:1100px; display:block; margin:0 auto; background:#000; border-radius:10px; image-rendering:pixelated; }
+  .barre { max-width:1100px; margin:10px auto 0; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .barre b { font-size:16px; }
+  .barre span { color:var(--doux); }
+  button.envoi { margin-left:auto; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:10px 18px; font:600 15px system-ui; cursor:pointer; }
+  button.envoi:disabled { opacity:.5; cursor:default; }
+  #etat { color:var(--doux); min-height:1.4em; }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; padding:12px 16px 30px; }
+  .vig { background:var(--carte); border:2px solid transparent; border-radius:10px; padding:6px; cursor:pointer; }
+  .vig:hover { border-color:var(--bord); }
+  .vig.sel { border-color:var(--accent); }
+  .vig.live { box-shadow:0 0 0 2px #2e7d32 inset; }
+  .vig canvas { width:100%; display:block; background:#000; border-radius:6px; image-rendering:pixelated; }
+  .vig .nom { padding:5px 2px 1px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .vide { padding:40px; text-align:center; color:var(--doux); }
+</style>
+</head>
+<body>
+<header>
+  <div class="ligne">
+    <h1>Aperçu des animations</h1>
+    <select id="dalle" aria-label="Dalle"></select>
+    <input id="cherche" type="search" placeholder="Rechercher une animation…" aria-label="Rechercher">
+  </div>
+  <div class="chips" id="cats"></div>
+</header>
+<section id="scene">
+  <canvas id="grand"></canvas>
+  <div class="barre">
+    <b id="titre">—</b><span id="tag"></span>
+    <button class="envoi" id="envoi" disabled>Envoyer sur la dalle</button>
+  </div>
+  <div class="barre"><div id="etat"></div></div>
+</section>
+<main id="grille"><div class="vide">Chargement…</div></main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const api = (u, o) => fetch(u, o).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r; });
+let L = null, retirees = new Set(), dalles = [], dalle = null, cats = [], cat = null, choisie = null, grand = null;
+const vignettes = [];   // { a, el, cv, ctx, img, inst, vue }
+const tampon = document.createElement('canvas');   // image native, agrandie ensuite pour le grand apercu
+
+/* Copie le tampon du moteur (R,G,B flottants) dans une image. */
+function remplir(img, buf){
+  const d = img.data;
+  for(let i = 0, n = d.length / 4; i < n; i++){
+    const o = i * 3, k = i * 4;
+    d[k] = buf[o]; d[k+1] = buf[o+1]; d[k+2] = buf[o+2]; d[k+3] = 255;   // Uint8Clamped borne tout seul
+  }
+}
+
+/* Grand apercu facon LED : agrandi au plus proche voisin, grille noire entre les points. */
+function peindreGrand(g, buf){
+  remplir(g.img, buf);
+  const tc = tampon.getContext('2d');
+  tc.putImageData(g.img, 0, 0);
+  const c = g.ctx, W = L.W, H = L.H, px = g.px;
+  c.imageSmoothingEnabled = false;
+  c.drawImage(tampon, 0, 0, W * px, H * px);
+  c.fillStyle = '#000';
+  for(let x = 1; x < W; x++) c.fillRect(x * px - 1, 0, 1, H * px);
+  for(let y = 1; y < H; y++) c.fillRect(0, y * px - 1, W * px, 1);
+}
+
+function instance(a){
+  try { return L.createInstance(a.id, a.id === 'message' || a.id === 'compose' ? { text:'HELLO' } : {}); }
+  catch(e){ return null; }
+}
+
+async function chargerDalle(){
+  dalle = dalles.find(d => d.id === $('dalle').value) || dalles[0];
+  $('grille').innerHTML = '<div class="vide">Chargement du moteur…</div>';
+  const src = await (await api('/api/engine.js?w=' + dalle.width + '&h=' + dalle.height)).text();
+  const mod = { exports:{} };
+  new Function('module', 'exports', 'require', src)(mod, mod.exports, () => ({}));
+  L = mod.exports;
+  if(L.setLogo) try {   // logos des clubs, telecharges par le hub
+    const lg = await (await api('/api/logos')).json();
+    for(const [id, im] of Object.entries(lg))
+      L.setLogo(id, { w:im.w, h:im.h, rgba:Uint8ClampedArray.from(atob(im.rgba), c => c.charCodeAt(0)) });
+  } catch(e){}
+  tampon.width = L.W; tampon.height = L.H;
+  const r = await (await api('/api/categories?w=' + dalle.width + '&h=' + dalle.height)).json();
+  cats = r.categories; retirees = new Set(r.retirees);
+  cat = null;
+  construire();
+  choisir(L.ANIMS.find(a => a.id === dalle.animation) || L.ANIMS.find(a => !retirees.has(a.id)));
+}
+
+function construire(){
+  const W = L.W, H = L.H;
+  $('cats').innerHTML = '';
+  for(const c of [{ id:null, name:'Toutes' }].concat(cats)){
+    const b = document.createElement('button');
+    b.className = 'chip' + (c.id === cat ? ' on' : ''); b.textContent = c.name;
+    b.onclick = () => { cat = c.id; for(const x of $('cats').children) x.classList.toggle('on', x === b); filtrer(); };
+    $('cats').appendChild(b);
+  }
+  vignettes.length = 0;
+  const g = $('grille'); g.innerHTML = '';
+  // Seules les vignettes a l'ecran tournent : 261 animations 256x64 a la fois ramperaient.
+  const obs = new IntersectionObserver(es => { for(const e of es){ const v = e.target._v; v.vue = e.isIntersecting; if(!v.vue) v.inst = null; } }, { rootMargin:'100px' });
+  for(const a of L.ANIMS){
+    if(retirees.has(a.id)) continue;
+    const el = document.createElement('div'); el.className = 'vig';
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const nom = document.createElement('div'); nom.className = 'nom'; nom.textContent = a.name; nom.title = a.name;
+    el.append(cv, nom); g.appendChild(el);
+    const ctx = cv.getContext('2d');
+    const v = { a, el, cv, ctx, img:ctx.createImageData(W, H), inst:null, vue:false };
+    el._v = v; el.onclick = () => { choisir(a); window.scrollTo({ top:0, behavior:'smooth' }); };
+    vignettes.push(v); obs.observe(el);
+  }
+  marquerLive();
+  filtrer();
+}
+
+function filtrer(){
+  const q = $('cherche').value.trim().toLowerCase();
+  const dans = cat ? new Set((cats.find(c => c.id === cat) || {}).animations || []) : null;
+  for(const v of vignettes){
+    const ok = (!dans || dans.has(v.a.id)) && (!q || v.a.name.toLowerCase().includes(q) || v.a.id.includes(q));
+    v.el.style.display = ok ? '' : 'none';
+  }
+}
+
+function choisir(a){
+  if(!a) return;
+  choisie = a;
+  const W = L.W, H = L.H, px = Math.max(3, Math.floor(1100 / W));
+  const cv = $('grand'); cv.width = W * px; cv.height = H * px;
+  grand = { ctx:cv.getContext('2d'), img:new ImageData(W, H), inst:instance(a), px };
+  $('titre').textContent = a.name; $('tag').textContent = a.tag || '';
+  $('envoi').disabled = false; $('etat').textContent = '';
+  for(const v of vignettes) v.el.classList.toggle('sel', v.a === a);
+}
+
+function marquerLive(){ for(const v of vignettes) v.el.classList.toggle('live', !!dalle && v.a.id === dalle.animation); }
+
+$('envoi').onclick = async () => {
+  if(!choisie || !dalle) return;
+  $('envoi').disabled = true; $('etat').textContent = 'Envoi…';
+  try {
+    await api('/api/panel/' + encodeURIComponent(dalle.id), { method:'POST', headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ animation:choisie.id, power:true }) });
+    dalle.animation = choisie.id; marquerLive();
+    $('etat').textContent = '« ' + choisie.name + ' » est sur la dalle ' + dalle.name + ' (le direct est coupé, mode Animations).';
+  } catch(e){ $('etat').textContent = 'Échec de l’envoi : ' + e.message; }
+  $('envoi').disabled = false;
+};
+$('cherche').oninput = filtrer;
+$('dalle').onchange = () => chargerDalle().catch(e => { $('grille').innerHTML = '<div class="vide">' + e.message + '</div>'; });
+
+/* Une seule boucle : le grand apercu a chaque image, les vignettes visibles a 15 i/s. */
+let avant = performance.now(), cumul = 0;
+function boucle(t){
+  const dt = Math.min(0.1, (t - avant) / 1000); avant = t; cumul += dt;
+  if(L && grand && grand.inst){
+    try { peindreGrand(grand, grand.inst.step(dt)); } catch(e){ grand.inst = null; }
+  }
+  if(L && cumul >= 1 / 15){
+    for(const v of vignettes){
+      if(!v.vue || v.el.style.display === 'none') continue;
+      if(!v.inst) v.inst = instance(v.a);
+      if(!v.inst) continue;
+      try { remplir(v.img, v.inst.step(Math.min(cumul, 0.1))); v.ctx.putImageData(v.img, 0, 0); } catch(e){ v.inst = null; v.vue = false; }
+    }
+    cumul = 0;
+  }
+  requestAnimationFrame(boucle);
+}
+
+(async () => {
+  try {
+    dalles = await (await api('/api/panels')).json();
+    if(!dalles.length) throw new Error('aucune dalle enregistrée sur ce hub');
+    for(const d of dalles){
+      const o = document.createElement('option'); o.value = d.id; o.textContent = d.name + ' (' + d.width + '×' + d.height + ')';
+      $('dalle').appendChild(o);
+    }
+    await chargerDalle();
+    requestAnimationFrame(boucle);
+  } catch(e){ $('grille').innerHTML = '<div class="vide">Hub injoignable : ' + e.message + '</div>'; }
+})();
+</script>
+</body>
+</html>

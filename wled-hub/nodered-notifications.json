@@ -1,0 +1,329 @@
+[
+  {
+    "id": "wn_tab",
+    "type": "tab",
+    "label": "Centre de notifications WLED",
+    "disabled": false,
+    "info": "Toutes les notifications de la dalle passent par ici. Réglages : nœud « Catalogue ». Brancher un flux : un « link out » vers « Notifier WLED », avec msg.event = nom de l'événement."
+  },
+  {
+    "id": "wn_aide",
+    "type": "comment",
+    "z": "wn_tab",
+    "name": "Mode d'emploi (double-clic)",
+    "x": 180,
+    "y": 40,
+    "wires": [],
+    "info": "## Brancher un flux existant\nAprès ton nœud Home Assistant (état d'une porte, d'une fenêtre...), ajoute :\n1. un nœud **change** : `msg.event` = `porte_entree` (ou un autre nom du catalogue) ;\n   facultatif : `msg.nom` = `salon` pour les fenêtres ;\n2. un **link out** vers **Notifier WLED**.\n\n`msg.payload` garde l'état Home Assistant : `on` affiche, `off` annule une attente.\nPour l'imprimante, `msg.payload` = le pourcentage.\n\n## Délais « depuis X temps »\nLes entrées avec `apres` (minutes) attendent : si la fenêtre est refermée ou la lumière éteinte avant, rien ne s'affiche.\nLe flux doit donc envoyer **aussi** le passage à `off`.\n\n## Modifier un message, un logo, une durée\nTout est dans le nœud **Catalogue**, en haut. Les logos sont des icônes LaMetric : `http://<hub>:<port>/api/icons?q=door` les liste."
+  },
+  {
+    "id": "wn_link",
+    "type": "link in",
+    "z": "wn_tab",
+    "name": "Notifier WLED",
+    "links": [],
+    "x": 110,
+    "y": 120,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_cat",
+    "type": "function",
+    "z": "wn_tab",
+    "name": "Catalogue",
+    "func": "// ═══ CENTRE DE NOTIFICATIONS WLED ═══════════════════════════════════\n// Tout se règle ici : un événement = une ligne du CATALOGUE.\n// Tes flux envoient vers le « link in » Notifier WLED un message avec\n//   msg.event   = nom de l'événement (ou msg.payload = \"porte_entree\")\n//   msg.payload = l'état Home Assistant tel quel (on/off, 42...)\n//   msg.nom     = facultatif, remplace {nom} dans le texte (ex. salon)\n\n// Où afficher. Add-on local du direct : 'wledhubdirect' ; add-on du magasin : 'wledhub'.\nconst BASE   = 'wledhubdirect';\nconst DALLES = ['dalle_bar'];\n// Vitesse de défilement en pixels/s (40 pour une 256x64, 11 pour une 32x8).\nconst VITESSE = 40;\n\n// texte    : message affiché ({nom}, {valeur}, {apres} sont remplacés)\n// logo     : identifiant d'icône LaMetric (animée de préférence), null = sans logo\n//            chercher : http://<hub>:<port>/api/icons?q=door\n// secondes : temps d'affichage ; null = le temps que le texte défile une fois en entier\n// vitesse  : vitesse de défilement pour cette ligne (facultatif)\n// couleur  : couleur du texte [r,g,b] ; fond : couleur de fond [r,g,b] (facultatif)\n// apres    : minutes à attendre ; si l'état repasse à off avant, rien ne s'affiche\n// paliers  : pourcentages qui déclenchent l'affichage (une fois chacun)\n// mode     : 'maintenant' passe devant la file d'attente\n// actif    : false pour couper un événement sans toucher aux flux\n// dalles   : autre liste de dalles pour cet événement (facultatif)\nconst CATALOGUE = {\n  porte_entree:          { texte:\"PORTE D'ENTRÉE OUVERTE\", logo:53266, secondes:null, couleur:[255,180,60] },\n  porte_terrasse:        { texte:'TERRASSE OUVERTE', logo:3459, secondes:null, couleur:[120,220,255] },\n  fenetre:               { texte:'FENÊTRE {nom} OUVERTE', logo:135, secondes:null, couleur:[150,220,255] },\n  fenetre_oubliee:       { texte:'FENÊTRE {nom} OUVERTE DEPUIS {apres} MIN', logo:19064, secondes:null, couleur:[255,120,60], apres:15 },\n  lumiere_wc:            { texte:'LUMIÈRE DES TOILETTES ALLUMÉE', logo:1762, secondes:null, couleur:[255,230,120], apres:10 },\n  impression_avancement: { texte:'IMPRESSION {valeur} %', logo:56156, secondes:null, couleur:[120,255,160], paliers:[25,50,75] },\n  impression_finie:      { texte:'IMPRESSION TERMINÉE', logo:51884, secondes:null, couleur:[120,255,160], fond:[0,30,10] },\n  message:               { texte:'{valeur}', logo:null, secondes:null }\n};\n\n// ═══ Rien à modifier en dessous ════════════════════════════════════\nconst p = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst event = p.event || msg.event || (typeof msg.payload === 'string' && CATALOGUE[msg.payload] ? msg.payload : null);\nconst base = CATALOGUE[event];\nif(!base){ node.warn('événement inconnu : ' + event); return null; }\nconst e = Object.assign({}, base, p);              // le message peut surcharger le catalogue\nif(e.actif === false) return null;\n\nconst brut = msg.etat !== undefined ? msg.etat : p.etat !== undefined ? p.etat\n           : (typeof msg.payload === 'object' || msg.payload === event) ? undefined : msg.payload;\n// Tout état déclenche, sauf ceux-ci (porte refermée, lumière éteinte, capteur absent).\nconst on   = brut === undefined || !!e.paliers ||\n             ![false,'off','closed','close','false','unavailable','unknown','none'].includes(typeof brut === 'string' ? brut.toLowerCase() : brut);\nconst nom  = String(p.nom != null ? p.nom : msg.nom != null ? msg.nom : '').toUpperCase();\nconst cle  = event + '|' + nom;\nlet valeur = p.valeur != null ? p.valeur : msg.valeur != null ? msg.valeur : brut;\n\n// Attente (fenêtre oubliée, lumière) : le nœud « minuteur » garde un délai par clé.\nif(e.apres && !msg.minuteur_ecoule){\n  if(!on) return [null, { topic:cle, reset:true }];\n  return [null, Object.assign({}, msg, { topic:cle, delay:e.apres * 60000, minuteur_ecoule:true })];\n}\nif(!on) return null;                               // porte qui se referme : rien à dire\n\n// Avancement : un message par palier franchi, pas à chaque pour cent.\nif(e.paliers){\n  const v = parseFloat(valeur);\n  if(!isFinite(v)) return null;\n  let avant = context.get(cle) || 0;\n  if(v < avant) avant = 0;                         // nouvelle impression\n  const franchi = e.paliers.filter(s => v >= s && s > avant).pop();\n  context.set(cle, franchi || avant);\n  if(!franchi) return null;\n  valeur = franchi;\n}\nif(event === 'impression_finie') context.set('impression_avancement|', 0);\n\nconst texte = String(e.texte || '').replace('{nom}', nom).replace('{valeur}', valeur == null ? '' : valeur)\n  .replace('{apres}', e.apres || '').replace(/\\s+/g, ' ').trim();\nconst flash = e.animation ? { animation:e.animation, seconds:e.secondes, mode:e.mode } : {\n  animation:'compose', seconds:e.secondes, mode:e.mode, speed:e.vitesse || VITESSE,\n  compose_text:texte, icons:e.logo ? [e.logo] : [], icon_side:'left',\n  text_color:e.couleur, bg_mode:e.fond ? 'solid' : 'none', bg:e.fond\n};\nnode.status({ fill:'green', shape:'dot', text:event + ' : ' + texte });\nreturn [(e.dalles || DALLES).map(d => ({ topic:BASE + '/' + d + '/flash', payload:JSON.parse(JSON.stringify(flash)) })), null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 360,
+    "y": 120,
+    "wires": [
+      [
+        "wn_mqtt",
+        "wn_dbg"
+      ],
+      [
+        "wn_min"
+      ]
+    ],
+    "outputLabels": [
+      "vers la dalle",
+      "vers le minuteur"
+    ]
+  },
+  {
+    "id": "wn_min",
+    "type": "trigger",
+    "z": "wn_tab",
+    "name": "minuteur (par clé)",
+    "op1": "",
+    "op2": "",
+    "op1type": "nul",
+    "op2type": "payl",
+    "duration": "15",
+    "extend": false,
+    "overrideDelay": true,
+    "units": "min",
+    "reset": "",
+    "bytopic": "topic",
+    "topic": "topic",
+    "outputs": 1,
+    "x": 370,
+    "y": 200,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_mqtt",
+    "type": "mqtt out",
+    "z": "wn_tab",
+    "name": "vers le hub",
+    "topic": "",
+    "qos": "0",
+    "retain": "false",
+    "broker": "",
+    "x": 600,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "wn_dbg",
+    "type": "debug",
+    "z": "wn_tab",
+    "name": "envoyé",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 590,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "wn_tests",
+    "type": "comment",
+    "z": "wn_tab",
+    "name": "Essais : clique sur un bouton",
+    "x": 150,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "wn_t0",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Porte d'entrée",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"porte_entree\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 320,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t1",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Porte terrasse",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"porte_terrasse\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 360,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t2",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Fenêtre salon ouverte",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"fenetre\",\"nom\":\"salon\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 400,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t3",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Fenêtre oubliée : on (6 s)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"fenetre_oubliee\",\"nom\":\"salon\",\"etat\":\"on\",\"apres\":0.1}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 440,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t4",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Fenêtre refermée : off",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"fenetre_oubliee\",\"nom\":\"salon\",\"etat\":\"off\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 480,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t5",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Lumière WC : on (6 s)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"lumiere_wc\",\"etat\":\"on\",\"apres\":0.1}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 520,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t6",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Impression 52 %",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"impression_avancement\",\"valeur\":52}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 560,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t7",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Impression terminée",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"impression_finie\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 600,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  },
+  {
+    "id": "wn_t8",
+    "type": "inject",
+    "z": "wn_tab",
+    "name": "Message libre",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "{\"event\":\"message\",\"valeur\":\"LE LINGE EST SEC\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 640,
+    "wires": [
+      [
+        "wn_cat"
+      ]
+    ]
+  }
+]

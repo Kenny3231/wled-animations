@@ -187,6 +187,12 @@ if(fs.existsSync(HUB)){
   if(fs.readFileSync(HUB, 'utf8') !== sources['32x8'])
     ko('wled-hub/wled-animations.js differe de packs/32x8 — lancer « npm run sync-hub »');
   else ok('copie embarquee identique a la source');
+  for(const k of ['128x64', '256x64']){
+    const f = path.join(ROOT, 'wled-hub', 'packs', k, 'wled-animations.js');
+    if(sources[k] !== undefined && (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== sources[k]))
+      ko('wled-hub/packs/' + k + ' differe de packs/' + k + ' — lancer « npm run sync-hub »');
+    else ok('pack natif ' + k + ' embarque identique');
+  }
   const catHub = path.join(ROOT, 'wled-hub', 'categories.json');
   if(!fs.existsSync(catHub) || fs.readFileSync(catHub, 'utf8') !== fs.readFileSync(path.join(PACKS, '32x8', 'categories.json'), 'utf8'))
     ko('wled-hub/categories.json differe de packs/32x8 — lancer « npm run sync-hub »');
@@ -333,6 +339,12 @@ if(fs.existsSync(HUB)){
      || String(og) !== 'https://exemple.com/v.mp4?x=1&y=2' || ids !== 'AbC123,XyZ9,')
     ko('import par lien : filtrage ou lecture de page incorrects (' + liensRefuses + ' / ' + og + ' / ' + ids + ')');
   else ok('import par lien : adresses privees refusees, video de la page trouvee, identifiant Giphy lu');
+}
+
+// Direct rugby et F1 (wled-hub/live) : chaque fichier de test tourne a part.
+for(const t of ['test-rugby.js', 'test-f1.js', 'test-ha.js', 'test-infos.js', 'test-hub.js', 'test-nodered.js']){
+  try { require('child_process').execFileSync(process.execPath, [path.join(__dirname, t)], { stdio:'pipe' }); ok('direct : ' + t); }
+  catch(e){ ko('direct : ' + t + '\n' + String(e.stdout || '') + String(e.stderr || '')); }
 }
 
 console.log(echecs ? `\n  ${echecs} echec(s)\n` : '\n  Tout est bon\n');

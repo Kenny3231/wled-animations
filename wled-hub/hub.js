@@ -58,8 +58,9 @@
    text_anim pour la premiere, text2_mode / text2_color / text2_to /
    text2_anim pour la seconde.
 
-   Une icone LaMetric fait 8x8 : elle n'est posee que sur une dalle de
-   hauteur 8. Le fond, lui, marche partout.
+   Une icone LaMetric fait 8x8 : elle est posee telle quelle sur une dalle
+   de hauteur 8, et agrandie par les packs natifs (128x64, 256x64). Sur
+   les autres tailles, seuls le fond et le texte restent.
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 
@@ -70,7 +71,49 @@ const https = require('https');
 const fs    = require('fs');
 const path  = require('path');
 const L     = require(path.join(__dirname, 'wled-animations.js'));
+/* Packs natifs (128x64, 256x64) : une dalle de cette taille joue les animations
+   dessinees pour elle au lieu d'un agrandissement du 32x8. Memes identifiants
+   et memes noms, le pack 256x64 en ajoute quelques-unes. Charges a la demande. */
+const PACKS = {};
+const NATIFS = ['128x64', '256x64'];   // tailles qui ont un pack natif (le reste : 32x8 agrandi)
+function packPour(w, h){
+  const k = w + 'x' + h, f = path.join(__dirname, 'packs', k, 'wled-animations.js');
+  if(!(k in PACKS)){
+    PACKS[k] = null;
+    if(fs.existsSync(f)) try {
+      const lib = require(f);
+      let ret = [];
+      try { ret = fs.readFileSync(path.join(__dirname, 'packs', k, 'retirees.txt'), 'utf8').split('\n').map(x => x.replace(/#.*/, '').trim()).filter(Boolean); } catch(e){}
+      lib.retirees = new Set(ret);
+      PACKS[k] = lib;
+      if(lib.setLogo) chargerLogos(lib);
+      console.log('[hub] pack natif %s : %d animations', k, lib.ANIMS.length);
+    } catch(e){ console.warn('[hub] pack %s illisible : %s', k, e.message); }
+  }
+  return PACKS[k] || L;
+}
+/* Logos des clubs pour les animations Top 14 des packs natifs : telecharges ici
+   (jamais dans le depot), passes au pack par setLogo ; en attendant, le sigle. */
+// shortcut: le suffixe de version vient des capteurs rugby_live, a remplacer si la LNR le change.
+const LOGO_URL = s => `https://cdn.lnr.fr/club/${s}/photo/logo.006973c3fdaf23345d4c26b914dcca87e8ef842a`;
+const CLUBS = { ubb:'bordeaux-begles', toulon:'toulon', clermont:'clermont', larochelle:'la-rochelle',
+  racing92:'racing-92', stadefrancais:'paris', castres:'castres', pau:'pau', bayonne:'bayonne', lyon:'lyon',
+  montpellier:'montpellier', perpignan:'perpignan', vannes:'vannes', stade:'toulouse' };
+const LOGOS_CLUBS = {};   // id -> image decodee, aussi servie a la page d'apercu
+function chargerLogos(lib){
+  const tour = () => {
+    let reste = 0;
+    for(const [id, slug] of Object.entries(CLUBS)){
+      const img = LOGOS_CLUBS[id] || LIVE.logos.get(LOGO_URL(slug));
+      if(img){ LOGOS_CLUBS[id] = img; lib.setLogo(id, img); } else reste++;
+    }
+    if(reste) setTimeout(tour, 3000).unref();
+  };
+  setImmediate(tour);
+}
 const LM    = require(path.join(__dirname, 'lametric.js'));
+const LIVE  = require(path.join(__dirname, 'live'));
+const HA    = require(path.join(__dirname, 'live', 'ha.js'));
 
 let mqttLib = null;
 try { mqttLib = require('mqtt'); } catch (e) { /* MQTT optionnel */ }
@@ -79,7 +122,8 @@ try { mqttLib = require('mqtt'); } catch (e) { /* MQTT optionnel */ }
    Dans l'add-on Home Assistant, le Superviseur ecrit /data/options.json.
    En dehors, on lit config.json a cote du script.                      */
 function loadConfig(){
-  for(const p of ['/data/options.json', path.join(__dirname,'config.json')]){
+  // HUB_CONFIG : config de test (scripts/test-hub.js), jamais utilisee dans l'add-on.
+  for(const p of [process.env.HUB_CONFIG, '/data/options.json', path.join(__dirname,'config.json')].filter(Boolean)){
     if(fs.existsSync(p)){
       console.log('[hub] configuration :', p);
       return JSON.parse(fs.readFileSync(p,'utf8'));
@@ -95,6 +139,9 @@ const HTTP_PORT = CFG.http_port || 8099;
 const DISCOVERY = CFG.discovery_prefix || 'homeassistant';
 const BASE      = CFG.base_topic || 'wledhub';
 const PANELS    = CFG.panels    || [];
+// Hotes d'ou le direct accepte de telecharger des logos d'equipes, en plus
+// de a.espncdn.com (voir live/logos.js).
+LIVE.logos.autoriser(CFG.logo_hosts);
 // Le site public, d'ou le hub relit la liste des animations retirees.
 // catalog_sync: false coupe toute requete sortante vers le site.
 const SITE      = CFG.catalog_sync === false ? null
@@ -191,10 +238,16 @@ class Panel {
     // agrandissement entier au plus proche voisin (16x64 = x2, etc.).
     this.width  = cfg.width  || 32;
     this.height = cfg.height || 8;
+    this.lib    = packPour(this.width, this.height);
+    const L     = this.lib;
     this.scale  = Math.max(1, Math.min(
       Math.floor(this.width / L.W) || 1,
       Math.floor(this.height / L.H) || 1));
     this.timeout = cfg.timeout || 2;
+    // Une grande dalle HUB75 (16 384 LED) plafonne vers 25 i/s sur ESP32-S3 : on lui
+    // cale 24 i/s reguliers, sur sa propre horloge (pas arrondie a celle du hub).
+    this.periode = 1000 / (cfg.fps || (this.width * this.height > 8192 ? 24 : FPS));
+    this.prochaine = 0; this.derniere = 0;
 
     this.lut  = buildMap({width:this.width,height:this.height,
                           mapping:cfg.mapping,flip_x:cfg.flip_x,flip_y:cfg.flip_y});
@@ -205,13 +258,24 @@ class Panel {
     // Au-dela, on decoupe en plusieurs trames avec leur index de depart.
     this.n      = this.width * this.height;
     this.frame  = new Uint8Array(this.n * 3);   // indexe par LED physique
+    // DDP (port 4048) : 16 384 LEDs en 34 paquets au lieu de 35 trames DNRGB,
+    // et WLED n'affiche qu'au drapeau « push » du dernier : pas de dechirure.
+    this.ddp    = cfg.proto === 'ddp' || this.port === 4048;
     this.chunks = [];
+    const H = this.ddp ? 10 : 4;
     for(let start=0; start<this.n; start+=480){
       const cnt = Math.min(480, this.n - start);
-      const pkt = Buffer.alloc(4 + cnt*3);
-      pkt[0]=4; pkt[1]=this.timeout; pkt.writeUInt16BE(start,2);
-      this.chunks.push({ start, cnt, pkt });
+      const pkt = Buffer.alloc(H + cnt*3);
+      if(this.ddp){
+        const last = start + cnt >= this.n;
+        pkt[0] = 0x40 | (last ? 0x01 : 0); pkt[2] = 0x01; pkt[3] = 0x01;
+        pkt.writeUInt32BE(start*3, 4); pkt.writeUInt16BE(cnt*3, 8);
+      } else { pkt[0]=4; pkt[1]=this.timeout; pkt.writeUInt16BE(start,2); }
+      this.chunks.push({ start, cnt, pkt, H });
     }
+    // En rafale, la file UDP de l'ESP32 deborde et la moitie des images se perdent
+    // (mesure : 8 i/s affichees sur 16 envoyees) ; par lots de 3 espaces, tout arrive.
+    this.lot = this.chunks.length > 6 ? 3 : 0;
 
     this.power      = cfg.power !== false;
     this.brightness = cfg.brightness == null ? 80 : cfg.brightness;
@@ -221,13 +285,7 @@ class Panel {
     // Reglages de l'animation `compose`. Ils vivent a part du reste parce
     // qu'ils survivent a un changement d'animation : on retrouve sa
     // composition en revenant dessus.
-    this.compose = Object.assign({
-      text:'', text2:'',
-      textMode:'solid',  textColor:[255,255,255],  textTo:[0,180,255],  textAnim:0,
-      text2Mode:'solid', text2Color:[255,255,255], text2To:[0,180,255], text2Anim:0,
-      bgMode:'none', bg:[0,0,0], bgTo:[0,0,0], bgAxis:'h', bgAnim:0, bgV:0.55,
-      iconIds:[], iconSide:'left', speed:11
-    }, cfg.compose || {});
+    this.compose = Object.assign(composeDefaut(), cfg.compose || {});
     // Une configuration ecrite avant le passage a plusieurs icones n'a
     // qu'un `iconId` : on la remonte sans rien lui demander.
     if(this.compose.iconId != null && !this.compose.iconIds.length)
@@ -240,6 +298,7 @@ class Panel {
     this.file       = [];     // notifications en attente
     this.flashEnCours = null;
     this.blanked    = false;
+    this.live       = null;   // session de direct (match, course), voir live/
     this.load(this.animation);
   }
 
@@ -249,12 +308,15 @@ class Panel {
     return {};
   }
 
-  /** Les reglages de composition, plus les images de l'icone si elle est
-      posable : une icone LaMetric fait 8x8, elle n'a de sens que sur une
-      dalle de hauteur 8. Ailleurs on garde le fond et le texte. */
+  /** Une icone LaMetric fait 8x8 : posee telle quelle en hauteur 8, agrandie
+      par les packs natifs (leur `compose` sait le faire). Ailleurs, rien. */
+  get iconesPosables(){ return this.height === 8 || this.lib !== L; }
+
+  /** Les reglages de composition, plus les images des icones si elles
+      sont posables. Sinon on garde le fond et le texte. */
   optsCompose(){
     const o = Object.assign({}, this.compose);
-    o.icons = (this.height === 8) ? this.icones.slice(0, 3) : [];
+    o.icons = this.iconesPosables ? this.icones.slice(0, 3) : [];
     return o;
   }
 
@@ -275,6 +337,14 @@ class Panel {
    * autres — mieux vaut deux icones sur trois qu'une erreur seche.
    */
   async chargerIcones(ids){
+    const trouvees = await this.resoudreIcones(ids);
+    this.icones = trouvees;
+    this.majCompose({ iconIds: trouvees.map(i => i.id) });
+    return trouvees;
+  }
+
+  /** Les images des icones, sans rien toucher a l'affichage. */
+  async resoudreIcones(ids){
     const liste = (Array.isArray(ids) ? ids : (ids == null || ids === '' ? [] : [ids]))
       .map(v => parseInt(v, 10))
       .filter(v => Number.isFinite(v) && v > 0)
@@ -286,13 +356,11 @@ class Panel {
       catch(e){ echecs.push(id + ' (' + e.message + ')'); }
     }
     if(echecs.length) console.warn('[%s] icones ignorees : %s', this.id, echecs.join(', '));
-
-    this.icones = trouvees;
-    this.majCompose({ iconIds: trouvees.map(i => i.id) });
     return trouvees;
   }
 
   load(id){
+    const L = this.lib;
     if(!L.getAnim(id)){
       console.warn('[%s] animation inconnue : %s', this.id, id);
       // Sans instance, tick() leverait une exception a chaque image et
@@ -316,6 +384,9 @@ class Panel {
    * notification revient. La porte puis la fenetre s'affichent donc l'une
    * apres l'autre, chacune en entier, au lieu de s'ecraser.
    *   req = { animation, seconds?, text?, mode? }
+   * Avec `compose`, req porte aussi ses champs de composition (icons,
+   * compose_text, couleurs...) : ils partent des reglages par defaut et ne
+   * touchent pas a la composition de l'utilisateur, restauree a la fin.
    * Renvoie null si l'animation est inconnue.
    */
   flash(req){
@@ -325,10 +396,27 @@ class Panel {
       return { en_cours:null, attente:0 };
     }
     const id = req.animation;
-    if(!L.getAnim(id)) return null;
+    if(!this.lib.getAnim(id)) return null;
     const text = req.text != null && req.text !== '' ? String(req.text).slice(0, 256) : null;
     const item = { animation:id, text, seconds:dureeFlash(id, req.seconds, text || this.text) };
-    const cle = x => x.animation + '|' + (x.text || '');
+    if(id === 'compose'){
+      const ids = req.icons !== undefined ? req.icons : req.icon;
+      item.compose = Object.assign(composeDefaut(), lireCompose(req), {
+        iconIds: (Array.isArray(ids) ? ids : String(ids == null ? '' : ids).split(','))
+          .map(v => parseInt(v, 10)).filter(v => v > 0).slice(0, 3) });
+      // Sans duree : le temps que le texte defile une fois en entier (packs
+      // natifs, texte vectoriel de 24 px ; la zone est un peu plus etroite que la dalle).
+      if(!(parseFloat(req.seconds) > 0) && item.compose.text && this.lib.vtextW)
+        item.seconds = Math.min(600, Math.ceil((this.lib.vtextW(item.compose.text + '   ', 24) + this.width) / item.compose.speed));
+      // Images en cache disque apres le premier usage ; au tout premier,
+      // le logo apparait des qu'il est telecharge.
+      item.icones = [];
+      this.resoudreIcones(item.compose.iconIds).then(l => {
+        item.icones = l;
+        if(this.flashEnCours === item){ this.icones = l; this.majCompose({}); }
+      }).catch(e => console.error('[%s] icones : %s', this.id, e.message));
+    }
+    const cle = x => x.animation + '|' + (x.text || '') + '|' + (x.compose ? JSON.stringify(x.compose) : '');
     if(req.mode === 'maintenant' || req.mode === 'now'){
       this.file = [item];
       this.suivant();
@@ -354,15 +442,17 @@ class Panel {
     if(!item){
       const b = this.flashBack;
       this.flashBack = null; this.flashEnCours = null; this.flashUntil = 0;
-      if(b){ this.power = b.power; this.text = b.text; this.load(b.animation); }
+      if(b){ this.power = b.power; this.text = b.text; this.restaurerCompose(b); this.load(b.animation); }
       publishState(this);
       return;
     }
     if(!this.flashBack)
-      this.flashBack = { animation:this.animation, power:this.power, text:this.text };
+      this.flashBack = { animation:this.animation, power:this.power, text:this.text,
+                         compose:this.compose, icones:this.icones };
     this.flashEnCours = item;
     this.power = true;
     if(item.text != null) this.text = item.text;
+    if(item.compose){ this.compose = Object.assign({}, item.compose); this.icones = item.icones; }
     this.load(item.animation);
     this.flashUntil = Date.now() + item.seconds*1000;
     publishState(this);
@@ -371,28 +461,77 @@ class Panel {
   /** Une commande manuelle l'emporte : la file est abandonnee, et ce que
       l'utilisateur vient de choisir ne sera pas ecrase par une restauration. */
   annulerFile(){
+    if(this.flashBack) this.restaurerCompose(this.flashBack);
     this.file = []; this.flashBack = null; this.flashEnCours = null; this.flashUntil = 0;
+  }
+
+  /** Remet la composition de l'utilisateur qu'une notification avait remplacee. */
+  restaurerCompose(b){
+    if(b.compose){ this.compose = b.compose; this.icones = b.icones; }
   }
 
   /** L'animation « de fond », hors notification : c'est elle qu'affiche le
       select de Home Assistant, pour qu'il ne clignote pas a chaque flash. */
   get animationFond(){ return this.flashBack ? this.flashBack.animation : this.animation; }
+  /** Pareil pour la composition : celle de l'utilisateur, jamais celle d'une notification. */
+  get composeFond(){ return this.flashBack ? this.flashBack.compose : this.compose; }
 
   tick(dt){
     if(this.flashUntil && Date.now() > this.flashUntil) this.suivant();
+    // Le direct avance meme dalle eteinte ou occupee par une notification :
+    // sa minute et sa file de faits de jeu ne doivent pas se figer.
+    let direct = null;
+    if(this.live){
+      // Une erreur de rendu rend la dalle a son animation au lieu de la figer.
+      if(this.live.active){
+        try { direct = this.live.step(dt); }
+        catch(e){ console.error('[%s] direct arrete : %s', this.id, e.message); this.live = null; }
+      }
+      else this.live = null;          // match termine ou arrete : retour a l'animation
+    }
     if(!this.power){
       // une seule trame noire, puis on laisse WLED reprendre son effet
       if(!this.blanked){ this.frame.fill(0); this.flush(); this.blanked = true; }
       return;
     }
     this.blanked = false;
+    // Une notification (porte, sonnette) reste prioritaire sur le direct.
+    if(direct && !this.flashEnCours){ this.sendNative(direct); return; }
     this.inst.step(dt);
     this.send(this.inst.buf);
   }
 
+  /** Message de direct. La session n'est gardee qu'une fois le message accepte :
+      un premier message mal forme ne doit pas afficher un tableau vide. */
+  liveUpdate(msg){
+    if(msg && msg.stop){ const etait = !!this.live; this.live = null; return { live:false, etait }; }
+    let s = this.live;
+    if(!s || (msg && msg.sport && msg.sport !== s.sport)){
+      try { s = LIVE.create(this.width, this.height, msg && msg.sport); }
+      catch(e){ throw new Error(String(e.message).slice(0, 200)); }
+    }
+    const r = s.update(msg);
+    if(s !== this.live) console.log('[%s] direct %s', this.id, s.sport);
+    this.live = s;
+    return Object.assign({ live:true }, r, s.state());
+  }
+
+  /** Tampon deja a la taille de la dalle (le direct) : copie 1:1 vers les LED. */
+  sendNative(buf){
+    const b = this.brightness/100, f = this.frame;
+    for(let i=0;i<this.n;i++){
+      const o=this.lut[i]*3, s=i*3;
+      const r=buf[s]*b, g=buf[s+1]*b, bl=buf[s+2]*b;
+      f[o]   = r <0?0:(r >255?255:r |0);
+      f[o+1] = g <0?0:(g >255?255:g |0);
+      f[o+2] = bl<0?0:(bl>255?255:bl|0);
+    }
+    this.flush();
+  }
+
   /** Buffer logique 32x8 -> tampon physique, avec agrandissement si besoin. */
   send(buf){
-    const b = this.brightness/100, s = this.scale, f = this.frame;
+    const b = this.brightness/100, s = this.scale, f = this.frame, L = this.lib;
     for(let y=0;y<this.height;y++) for(let x=0;x<this.width;x++){
       const sx=Math.min(L.W-1,(x/s)|0), sy=Math.min(L.H-1,(y/s)|0);
       const o=this.lut[y*this.width+x]*3, i=(sy*L.W+sx)*3;
@@ -406,15 +545,19 @@ class Panel {
 
   /** Envoie le tampon physique, decoupe en trames DNRGB de 480 LEDs. */
   flush(){
-    for(const c of this.chunks){
-      this.frame.copy
-        ? this.frame.copy(c.pkt, 4, c.start*3, (c.start+c.cnt)*3)
-        : c.pkt.set(this.frame.subarray(c.start*3,(c.start+c.cnt)*3), 4);
-      this.sock.send(c.pkt, this.port, this.host, err=>{
-        if(err && !this.warned){
-          console.error('[%s] UDP : %s', this.id, err.message); this.warned=true; }
-      });
-    }
+    for(const c of this.chunks) c.pkt.set(this.frame.subarray(c.start*3,(c.start+c.cnt)*3), c.H);
+    const envoi = c => this.sock.send(c.pkt, this.port, this.host, err=>{
+      if(err && !this.warned){ console.error('[%s] UDP : %s', this.id, err.message); this.warned=true; }
+    });
+    clearTimeout(this.rythme);   // image precedente pas finie : la nouvelle la remplace
+    if(!this.lot){ this.chunks.forEach(envoi); return; }
+    let i = 0;
+    const pas = Math.max(1, Math.floor(this.periode * 0.8 / Math.ceil(this.chunks.length / this.lot)));
+    const lot = () => {
+      for(let k = 0; k < this.lot && i < this.chunks.length; k++) envoi(this.chunks[i++]);
+      if(i < this.chunks.length) this.rythme = setTimeout(lot, pas);
+    };
+    lot();
   }
 
   state(){
@@ -423,13 +566,55 @@ class Panel {
       brightness:this.brightness, text:this.text,
       // La carte a besoin de savoir si l'icone est posable pour griser
       // son selecteur plutot que de laisser croire a une panne.
-      icon_supported: this.height === 8,
+      icon_supported: this.iconesPosables,
       icon_max: 3,
-      compose: Object.assign({}, this.compose),
+      compose: Object.assign({}, this.composeFond),
       flash: this.flashEnCours ? this.flashEnCours.animation : null,
       file: this.file.length
     };
   }
+}
+
+/* Reglages par defaut de l'animation `compose` (copie neuve a chaque appel). */
+function composeDefaut(){
+  return {
+    text:'', text2:'',
+    textMode:'solid',  textColor:[255,255,255],  textTo:[0,180,255],  textAnim:0,
+    text2Mode:'solid', text2Color:[255,255,255], text2To:[0,180,255], text2Anim:0,
+    bgMode:'none', bg:[0,0,0], bgTo:[0,0,0], bgAxis:'h', bgAnim:0, bgV:0.55,
+    iconIds:[], iconSide:'left', speed:11
+  };
+}
+
+/* Champs de composition d'une requete (HTTP ou notification), valides.
+   Les couleurs arrivent en [r,g,b] ; tout ce qui n'est pas un triplet
+   valide est ignore plutot que de peindre la dalle en noir sur une faute
+   de frappe. Les icones sont traitees a part (asynchrones). */
+function lireCompose(j){
+  const rgb = v => (Array.isArray(v) && v.length === 3 &&
+                    v.every(n => typeof n === 'number' && isFinite(n)))
+    ? v.map(n => Math.max(0, Math.min(255, Math.round(n)))) : null;
+  const maj = {};
+  if(typeof j.text2 === 'string')      maj.text2 = j.text2.slice(0,128);
+  if(typeof j.compose_text === 'string') maj.text = j.compose_text.slice(0,128);
+  if(['solid','gradient','rainbow'].indexOf(j.text_mode) >= 0) maj.textMode = j.text_mode;
+  if(rgb(j.text_color)) maj.textColor = rgb(j.text_color);
+  if(rgb(j.text_to))    maj.textTo    = rgb(j.text_to);
+  if(j.text_anim !== undefined) maj.textAnim = Math.max(0, Math.min(2, +j.text_anim || 0));
+  // La seconde zone de texte a ses propres couleurs.
+  if(['solid','gradient','rainbow'].indexOf(j.text2_mode) >= 0) maj.text2Mode = j.text2_mode;
+  if(rgb(j.text2_color)) maj.text2Color = rgb(j.text2_color);
+  if(rgb(j.text2_to))    maj.text2To    = rgb(j.text2_to);
+  if(j.text2_anim !== undefined) maj.text2Anim = Math.max(0, Math.min(2, +j.text2_anim || 0));
+  if(['none','solid','gradient','rainbow'].indexOf(j.bg_mode) >= 0) maj.bgMode = j.bg_mode;
+  if(rgb(j.bg))    maj.bg    = rgb(j.bg);
+  if(rgb(j.bg_to)) maj.bgTo  = rgb(j.bg_to);
+  if(j.bg_axis === 'h' || j.bg_axis === 'v') maj.bgAxis = j.bg_axis;
+  if(j.bg_anim !== undefined) maj.bgAnim = Math.max(0, Math.min(2, +j.bg_anim || 0));
+  if(j.bg_v !== undefined)    maj.bgV    = Math.max(0, Math.min(1, +j.bg_v || 0));
+  if(['left','center','right'].indexOf(j.icon_side) >= 0) maj.iconSide = j.icon_side;
+  if(j.speed !== undefined) maj.speed = Math.max(1, Math.min(60, +j.speed || 11));
+  return maj;
 }
 
 /* Duree d'une notification : celle demandee, sinon UN CYCLE COMPLET de
@@ -442,7 +627,7 @@ function dureeFlash(id, seconds, text){
     const txt = ((text || 'HELLO') + '   ').toUpperCase();
     return Math.min(600, L.scrollTime(txt, 0, L.W - 1, 11));
   }
-  const a = L.getAnim(id);
+  const a = L.getAnim(id) || {};   // animation propre a un pack natif : duree par defaut
   if(a.clip && a.clip.seconds) return a.clip.seconds;
   const m = /(\d+(?:[.,]\d+)?)\s*s/.exec(a.speed || '');
   return m ? Math.min(60, parseFloat(m[1].replace(',', '.'))) : 10;
@@ -583,7 +768,7 @@ function saveStored(){
   const dyn = panels.filter(p => p.dynamic).map(p => {
     // On recopie la composition courante dans la configuration stockee,
     // sinon les couleurs et l'icone seraient perdues au redemarrage.
-    p.cfg.compose = Object.assign({}, p.compose);
+    p.cfg.compose = Object.assign({}, p.composeFond);   // jamais celle d'une notification
     return p.cfg;
   });
   try { fs.writeFileSync(STORE, JSON.stringify(dyn,null,2)); }
@@ -617,21 +802,46 @@ for(const p of panels){
 }
 
 /* ═══ BOUCLE DE RENDU ═════════════════════════════════════════════════ */
-let last = Date.now();
+// Horloge fine (8 ms) : chaque dalle rend a sa propre cadence (Panel.periode).
 setInterval(() => {
   const now = Date.now();
-  const dt = Math.min(0.1, (now-last)/1000);
-  last = now;
   for(const p of panels){
+    if(now < p.prochaine) continue;
+    const dt = p.derniere ? Math.min(0.1, (now - p.derniere)/1000) : 1/FPS;
+    p.derniere = now;
+    p.prochaine = p.prochaine + p.periode > now ? p.prochaine + p.periode : now + p.periode;
     try { p.tick(dt); }
     catch(e){ if(!p.err){ console.error('[%s] rendu : %s', p.id, e.message); p.err=true; } }
   }
-}, 1000/FPS);
+}, 8);
 
 /* ═══ MQTT + DECOUVERTE HOME ASSISTANT ════════════════════════════════ */
 let mq = null;
-const BY_NAME = {}; L.ANIMS.forEach(a => BY_NAME[a.name]=a.id);
-const BY_ID   = {}; L.ANIMS.forEach(a => BY_ID[a.id]=a.name);
+const BY_NAME = {}, BY_ID = {};
+const indexer = lib => lib.ANIMS.forEach(a => { BY_NAME[a.name]=a.id; BY_ID[a.id]=a.name; });
+indexer(L);
+
+/* Direct : le hub suit Home Assistant et lance tout seul le match ou la
+   course (live/ha.js). Choisir une animation a la main QUITTE le direct et
+   repasse la dalle en mode « Arret » : sans cela le suivi automatique
+   reprendrait la dalle a la mise a jour suivante. Pour rearmer, rechoisir
+   le mode (Auto, Rugby, F1). */
+// « Animations » = pas de direct : la dalle joue son animation choisie.
+const LIVE_LIBELLE = { off:'Animations', auto:'Auto', rugby:'Rugby', f1:'F1', infos:'Infos' };
+for(const k of Object.keys(LIVE_LIBELLE)) if(!HA.MODES.includes(k)) delete LIVE_LIBELLE[k];   // mode pas encore gere par le pont
+const LIVE_VALEUR  = { 'arrêt':'off', arret:'off' }; for(const k in LIVE_LIBELLE){ LIVE_VALEUR[LIVE_LIBELLE[k].toLowerCase()] = k; LIVE_VALEUR[k] = k; }
+const suivi = HA.create({
+  cfg: CFG,
+  panels: () => panels,
+  send: (p, msg) => p.liveUpdate(msg),
+  changed: p => publishState(p),
+  fichier: fs.existsSync('/data') ? '/data/live.json' : path.join(__dirname, 'live.json'),
+  log: console.log
+});
+function quitterDirect(p){
+  p.live = null;
+  if(suivi.getFollow(p.id).mode !== 'off') suivi.setFollow(p.id, { mode:'off' });
+}
 
 const stateTopic = p => `${BASE}/${p.id}/state`;
 const availTopic = () => `${BASE}/status`;
@@ -652,8 +862,12 @@ function publishState(p){
     compose_text: s.compose.text,
     compose_text2: s.compose.text2,
     icon: (s.compose.iconIds || []).join(','),
-    icon_side: s.compose.iconSide
+    icon_side: s.compose.iconSide,
+    live_mode: LIVE_LIBELLE[suivi.getFollow(p.id).mode],
+    driver: suivi.getFollow(p.id).driver,
+    direct: suivi.direct(p)
   }), { retain:true });
+  p.directPublie = suivi.direct(p);
 }
 
 function discovery(p){
@@ -680,8 +894,11 @@ function discovery(p){
 
   // Seulement la selection, plus l'animation en cours si elle n'en fait
   // pas partie (sinon le select passerait en « inconnu »).
-  const ids = animsChoisies().map(a => a.id);
-  if(!ids.includes(p.animationFond) && L.getAnim(p.animationFond)) ids.push(p.animationFond);
+  // Dalle a pack natif : tout son catalogue (hors retirees), la selection vise le 32x8.
+  if(p.lib !== L) indexer(p.lib);
+  const ids = p.lib === L ? animsChoisies().map(a => a.id)
+                          : p.lib.ANIMS.filter(a => !p.lib.retirees.has(a.id)).map(a => a.id);
+  if(!ids.includes(p.animationFond) && p.lib.getAnim(p.animationFond)) ids.push(p.animationFond);
   p.optionsPubliees = new Set(ids);
   send('select','animation', Object.assign({}, common, {
     name:'Animation', unique_id:`wledhub_${p.id}_anim`,
@@ -724,6 +941,21 @@ function discovery(p){
     value_template:'{{ value_json.compose_text2 }}',
     max:64, icon:'mdi:format-text-variant' }));
 
+  // Direct : le hub suit Home Assistant (voir live/ha.js).
+  send('select','live_mode', Object.assign({}, common, {
+    name:'Mode', unique_id:`wledhub_${p.id}_live`,
+    command_topic:`${BASE}/${p.id}/set/live_mode`,
+    value_template:'{{ value_json.live_mode }}',
+    options: Object.values(LIVE_LIBELLE), icon:'mdi:broadcast' }));
+  send('text','driver', Object.assign({}, common, {
+    name:'Pilote suivi', unique_id:`wledhub_${p.id}_driver`,
+    command_topic:`${BASE}/${p.id}/set/driver`,
+    value_template:'{{ value_json.driver }}',
+    min:3, max:3, pattern:'^[A-Za-z]{3}$', icon:'mdi:racing-helmet' }));
+  send('sensor','direct', Object.assign({}, common, {
+    name:'Direct en cours', unique_id:`wledhub_${p.id}_direct`,
+    value_template:'{{ value_json.direct }}', icon:'mdi:soccer-field' }));
+
   if(p.height === 8){
     send('text','icon', Object.assign({}, common, {
       name:'Icones LaMetric', unique_id:`wledhub_${p.id}_icon`,
@@ -746,7 +978,9 @@ function handleCommand(panelId, field, payload){
   switch(field){
     case 'power':      p.annulerFile(); p.power = (v.toUpperCase()==='ON'); break;
     case 'brightness': p.brightness = Math.max(0,Math.min(100,parseFloat(v)||0)); break;
-    case 'animation':  p.annulerFile(); p.load(BY_NAME[v] || v); break;
+    case 'animation':  p.annulerFile(); quitterDirect(p); p.load(BY_NAME[v] || v); break;
+    case 'live_mode':  if(LIVE_VALEUR[v.toLowerCase()]) suivi.setFollow(p.id, { mode:LIVE_VALEUR[v.toLowerCase()] }); break;
+    case 'driver':     try { suivi.setFollow(p.id, { driver:v }); } catch(e){ console.warn('[%s] %s', p.id, e.message); } break;
     case 'text':       p.text = v.slice(0,256); if(p.animation==='message') p.load('message'); break;
     case 'compose_text':  p.majCompose({ text:v.slice(0,128) });  break;
     case 'compose_text2': p.majCompose({ text2:v.slice(0,128) }); break;
@@ -817,6 +1051,10 @@ async function mqttCreds(){
 
   mq.on('error', e => console.error('[hub] MQTT :', e.message));
 })();
+
+// Le direct se termine de lui-meme (tableau final) : on republie le capteur.
+suivi.start();
+setInterval(() => { for(const p of panels) if(p.directPublie !== suivi.direct(p)) publishState(p); }, 5000).unref();
 
 /* ═══ API HTTP (pour Node-RED) ════════════════════════════════════════ */
 http.createServer((req,res) => {
@@ -899,7 +1137,40 @@ http.createServer((req,res) => {
       'Content-Type':'application/javascript; charset=utf-8',
       'Cache-Control':'no-cache'
     }, CORS));
-    return res.end(fs.readFileSync(path.join(__dirname,'wled-animations.js')));
+    // ?w=256&h=64 : le pack natif de cette taille s'il existe (page d'apercu).
+    const q = new URLSearchParams(req.url.split('?')[1]||'');
+    const k = (parseInt(q.get('w'),10)||0) + 'x' + (parseInt(q.get('h'),10)||0);
+    const natif = NATIFS.includes(k) && packPour(...k.split('x').map(Number)) !== L;
+    return res.end(fs.readFileSync(natif ? path.join(__dirname,'packs',k,'wled-animations.js')
+                                         : path.join(__dirname,'wled-animations.js')));
+  }
+
+  // Categories du pack d'une taille (page d'apercu).
+  if(req.method==='GET' && url==='/api/categories'){
+    const q = new URLSearchParams(req.url.split('?')[1]||'');
+    const k = (parseInt(q.get('w'),10)||0) + 'x' + (parseInt(q.get('h'),10)||0);
+    const lib = NATIFS.includes(k) ? packPour(...k.split('x').map(Number)) : L;
+    const f = lib !== L ? path.join(__dirname,'packs',k,'categories.json') : path.join(__dirname,'categories.json');
+    const ret = lib !== L ? lib.retirees : RETIREES;
+    let cats = [];
+    try { cats = JSON.parse(fs.readFileSync(f,'utf8')).categories || []; } catch(e){}
+    cats = cats.map(c => Object.assign({}, c, { animations:(c.animations||[]).filter(id => !ret.has(id)) }))
+               .filter(c => c.animations.length);
+    return json(200, { categories:cats, retirees:[...ret] });
+  }
+
+  // Logos des clubs deja charges, pour que l'apercu les montre comme la dalle.
+  if(req.method==='GET' && url==='/api/logos'){
+    const out = {};
+    for(const [id, im] of Object.entries(LOGOS_CLUBS)) out[id] = { w:im.w, h:im.h, rgba:Buffer.from(im.rgba.buffer, im.rgba.byteOffset, im.rgba.byteLength).toString('base64') };
+    return json(200, out);
+  }
+
+  // Page d'apercu : toutes les animations jouees dans le navigateur, clic = envoi sur la dalle.
+  if(req.method==='GET' && (url==='/apercu' || url==='/apercu/')){
+    res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache',
+                         'X-Content-Type-Options':'nosniff' });
+    return res.end(fs.readFileSync(path.join(__dirname,'apercu.html')));
   }
 
   // Recherche dans la galerie LaMetric. On passe par le hub plutot que
@@ -991,9 +1262,56 @@ http.createServer((req,res) => {
     const p = panels[i];
     p.frame.fill(0); p.flush();
     setTimeout(()=>{ try{ p.sock.close(); }catch(e){} },150);
-    panels.splice(i,1); saveStored();
+    panels.splice(i,1); saveStored(); suivi.forget(del[1]);
     console.log('[hub] panneau retire : %s', del[1]);
     return json(200,{removed:del[1]});
+  }
+
+  // Direct : un match (ou une course) pilote la dalle, voir wled-hub/live/.
+  //   POST   {sport?, match?, event?}   instantane et/ou fait de jeu
+  //   POST   {stop:true} ou DELETE      rend la dalle a son animation
+  //   GET                               etat de la session
+  const lv = url.match(/^\/api\/panel\/([\w-]+)\/live$/);
+  if(lv){
+    const p = panels.find(x => x.id===lv[1]);
+    if(!p) return json(404,{error:'panneau inconnu'});
+    if(req.method==='GET') return json(200, p.live ? Object.assign({live:true}, p.live.state()) : {live:false});
+    if(req.method==='DELETE'){ quitterDirect(p); return json(200,{live:false}); }   // et le mode repasse a Arret
+    if(req.method==='POST'){
+      let body='';
+      // Un corps demesure serait avale en memoire : on coupe la connexion.
+      req.on('data',c=>{ body+=c; if(body.length > CORPS_MAX) req.destroy(); });
+      req.on('end',()=>{
+        let j; try{ j=JSON.parse(body||'{}'); }
+        catch(e){ return json(400,{error:'JSON invalide'}); }
+        try { json(200, p.liveUpdate(j)); }
+        catch(e){ json(400,{error:e.message}); }
+      });
+      return;
+    }
+  }
+
+  // Suivi automatique de Home Assistant : {mode: off|auto|rugby|f1, driver: TLA}
+  const fw = url.match(/^\/api\/panel\/([\w-]+)\/follow$/);
+  if(fw){
+    const p = panels.find(x => x.id===fw[1]);
+    if(!p) return json(404,{error:'panneau inconnu'});
+    const etat = () => Object.assign({}, suivi.getFollow(p.id), { direct: suivi.direct(p), ha: suivi.connecte });
+    if(req.method==='GET') return json(200, etat());
+    if(req.method==='POST'){
+      let body='';
+      req.on('data',c=>{ body+=c; if(body.length > CORPS_MAX) req.destroy(); });
+      req.on('end',()=>{
+        let j; try{ j=JSON.parse(body||'{}'); }
+        catch(e){ return json(400,{error:'JSON invalide'}); }
+        if(typeof j !== 'object' || j === null || Array.isArray(j)) return json(400,{error:'objet JSON attendu'});
+        try { suivi.setFollow(p.id, j); }
+        catch(e){ return json(400,{error:e.message}); }
+        publishState(p);
+        json(200, etat());
+      });
+      return;
+    }
   }
 
   const m = url.match(/^\/api\/panel\/([\w-]+)(\/flash)?$/);
@@ -1012,36 +1330,12 @@ http.createServer((req,res) => {
         return json(200, Object.assign(p.state(), r));
       } else {
         if(j.power!==undefined || j.animation!==undefined) p.annulerFile();
+        if(j.animation!==undefined) quitterDirect(p); // choisir une animation a la main quitte le direct
         if(j.power!==undefined)      p.power = !!j.power;
         if(j.brightness!==undefined) p.brightness = Math.max(0,Math.min(100,+j.brightness));
         if(j.text!==undefined)       p.text = String(j.text).slice(0,256);
 
-        // Composition. Les couleurs arrivent en [r,g,b] ; tout ce qui
-        // n'est pas un triplet valide est ignore plutot que de peindre
-        // la dalle en noir sur une faute de frappe.
-        const rgb = v => (Array.isArray(v) && v.length === 3 &&
-                          v.every(n => typeof n === 'number' && isFinite(n)))
-          ? v.map(n => Math.max(0, Math.min(255, Math.round(n)))) : null;
-        const maj = {};
-        if(typeof j.text2 === 'string')      maj.text2 = j.text2.slice(0,128);
-        if(typeof j.compose_text === 'string') maj.text = j.compose_text.slice(0,128);
-        if(['solid','gradient','rainbow'].indexOf(j.text_mode) >= 0) maj.textMode = j.text_mode;
-        if(rgb(j.text_color)) maj.textColor = rgb(j.text_color);
-        if(rgb(j.text_to))    maj.textTo    = rgb(j.text_to);
-        if(j.text_anim !== undefined) maj.textAnim = Math.max(0, Math.min(2, +j.text_anim || 0));
-        // La seconde zone de texte a ses propres couleurs.
-        if(['solid','gradient','rainbow'].indexOf(j.text2_mode) >= 0) maj.text2Mode = j.text2_mode;
-        if(rgb(j.text2_color)) maj.text2Color = rgb(j.text2_color);
-        if(rgb(j.text2_to))    maj.text2To    = rgb(j.text2_to);
-        if(j.text2_anim !== undefined) maj.text2Anim = Math.max(0, Math.min(2, +j.text2_anim || 0));
-        if(['none','solid','gradient','rainbow'].indexOf(j.bg_mode) >= 0) maj.bgMode = j.bg_mode;
-        if(rgb(j.bg))    maj.bg    = rgb(j.bg);
-        if(rgb(j.bg_to)) maj.bgTo  = rgb(j.bg_to);
-        if(j.bg_axis === 'h' || j.bg_axis === 'v') maj.bgAxis = j.bg_axis;
-        if(j.bg_anim !== undefined) maj.bgAnim = Math.max(0, Math.min(2, +j.bg_anim || 0));
-        if(j.bg_v !== undefined)    maj.bgV    = Math.max(0, Math.min(1, +j.bg_v || 0));
-        if(['left','center','right'].indexOf(j.icon_side) >= 0) maj.iconSide = j.icon_side;
-        if(j.speed !== undefined) maj.speed = Math.max(1, Math.min(60, +j.speed || 11));
+        const maj = lireCompose(j);
         if(Object.keys(maj).length) p.majCompose(maj);
 
         if(j.animation!==undefined)  p.load(BY_NAME[j.animation]||j.animation);

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Animations WLED</title>
-<meta name="description" content="Animations pixel pour dalles WLED 32×8 : aperçus animés en direct, GIF à télécharger et YAML Home Assistant prêt à coller.">
+<meta name="description" content="Animations pixel pour dalles WLED @@GEO_LABEL@@ : aperçus animés en direct, GIF à télécharger et YAML Home Assistant prêt à coller.">
 <meta name="theme-color" content="#07080b">
 <style>
 :root{
@@ -29,6 +29,10 @@ h1 span{color:var(--accent)}
 .sub{color:var(--muted);font-size:13.5px;margin-top:6px}
 .pill{font-family:var(--mono);font-size:11.5px;color:var(--muted);border:1px solid var(--line);
   border-radius:999px;padding:4px 10px;white-space:nowrap}
+.formats{display:flex;gap:6px;flex-wrap:wrap}
+.formats a{text-decoration:none}
+.formats a:hover{color:var(--txt);border-color:var(--line2)}
+.formats a[aria-current]{color:var(--txt);border-color:var(--accent)}
 
 /* ---- barre collante : recherche, affichage, lecture, réglages, catégories ---- */
 .bar{position:sticky;top:0;z-index:40;margin:0 -16px;padding:10px 16px;
@@ -214,9 +218,9 @@ footer.site code{font-family:var(--mono);font-size:11.5px}
 <header class="top">
   <div>
     <h1>Animations <span>WLED</span></h1>
-    <p class="sub"><b id="total">0</b> animations pour dalle 32 × 8, rendues en direct : ce que tu vois est ce que la dalle affichera.</p>
+    <p class="sub"><b id="total">0</b> animations pour dalle @@GEO_LABEL@@, rendues en direct : ce que tu vois est ce que la dalle affichera.</p>
   </div>
-  <span class="pill">Pack 32 × 8 · 256 LEDs</span>
+  <nav class="formats" aria-label="Format de dalle">@@FORMATS@@</nav>
 </header>
 
 <div class="bar">
@@ -235,13 +239,13 @@ footer.site code{font-family:var(--mono);font-size:11.5px}
           <label class="opt">Vitesse<input type="range" id="speed" min="20" max="200" value="100"><output id="speedV">1.0×</output></label>
           <label class="opt">Luminosité<input type="range" id="bright" min="20" max="160" value="100"><output id="brightV">100%</output></label>
           <h2>Export GIF</h2>
-          <label class="opt">Taille<select id="exScale"><option value="1">32 × 8 — natif</option><option value="2">64 × 16 — dalle 16×64</option><option value="3">96 × 24</option></select><span></span></label>
+          <label class="opt">Taille<select id="exScale">@@TAILLES@@</select><span></span></label>
           <label class="opt">Cadence<select id="exFps"><option value="20">20 fps</option><option value="25" selected>25 fps</option><option value="50">50 fps</option></select><span></span></label>
           <label class="opt">Palette<select id="exColors"><option value="64">64 couleurs</option><option value="128" selected>128 couleurs</option><option value="256">256 couleurs</option></select><span></span></label>
           <h2>Gestion du catalogue</h2>
           <label class="opt-check"><input type="checkbox" id="gestionChk"><span>Mode gestion : ajoute « Retirer du site » à la sélection et aux fiches</span></label>
           <p class="note">Réservé au propriétaire du dépôt : la liste des animations retirées se modifie
-            <a href="@@DEPOT@@/edit/main/packs/32x8/retirees.txt" target="_blank" rel="noopener">sur GitHub</a>.
+            <a href="@@DEPOT@@/edit/main/packs/@@GEO@@/retirees.txt" target="_blank" rel="noopener">sur GitHub</a>.
             Pour remettre une animation, efface sa ligne.</p>
         </div>
       </details>
@@ -269,7 +273,7 @@ footer.site code{font-family:var(--mono);font-size:11.5px}
 
 <footer class="site">
   <p>Réalisé par domo-lab31 - Kenny3231 · généré le @@DATE@@</p>
-  <p>Catalogue lu par le hub : <a href="index.json"><code>index.json</code></a> · pack 32 × 8 : <a href="packs/32x8/index.json"><code>packs/32x8/index.json</code></a></p>
+  <p>Catalogue lu par le hub : <a href="index.json"><code>index.json</code></a> · pack @@GEO_LABEL@@ : <a href="packs/@@GEO@@/index.json"><code>packs/@@GEO@@/index.json</code></a></p>
   <p>Fan-art non officiel. Les noms et univers évoqués (F1, écuries et pilotes, clubs du Top 14, Marvel, jeux vidéo…) appartiennent à leurs détenteurs.</p>
 </footer>
 
@@ -314,7 +318,7 @@ footer.site code{font-family:var(--mono);font-size:11.5px}
   <textarea id="retTxt" rows="6" readonly aria-label="Lignes à ajouter"></textarea>
   <p class="m-note">Le site se republie tout seul en deux minutes environ ; Home Assistant suit dans les six heures.</p>
   <div class="acts"><button id="retCopy">Copier la liste</button>
-    <a class="bouton" href="@@DEPOT@@/edit/main/packs/32x8/retirees.txt" target="_blank" rel="noopener">Ouvrir sur GitHub ↗</a></div>
+    <a class="bouton" href="@@DEPOT@@/edit/main/packs/@@GEO@@/retirees.txt" target="_blank" rel="noopener">Ouvrir sur GitHub ↗</a></div>
 </div></div>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="modal-box">
@@ -461,13 +465,18 @@ async function exportOne(inst,btn){
 /* ═══════════════════════════════════════════════════════════
    RENDU CANVAS — diodes rondes + bloom
    ═══════════════════════════════════════════════════════════ */
+/* Masque, fond et calque de travail ne dépendent que de la taille d'une LED :
+   un seul jeu par taille, partagé par toutes les cartes. Sur une 128×64, un
+   jeu par carte coûterait des centaines de Mo et 8192 cercles par carte. */
+const PARTAGE={};
 function makePanel(canvas, cell, dpr){
-  const s = Math.round(cell*dpr), w=W*s, h=H*s;
+  const s = Math.max(1,Math.round(cell*dpr)), w=W*s, h=H*s;
   canvas.width=w; canvas.height=h;
   const ctx=canvas.getContext('2d');
 
   const small=document.createElement('canvas'); small.width=W; small.height=H;
   const sctx=small.getContext('2d'); const img=sctx.createImageData(W,H);
+  if(PARTAGE[s]) return Object.assign({ctx,small,sctx,img,w,h,s},PARTAGE[s]);
 
   const layer=document.createElement('canvas'); layer.width=w; layer.height=h;
   const lctx=layer.getContext('2d');
@@ -475,16 +484,20 @@ function makePanel(canvas, cell, dpr){
   const mask=document.createElement('canvas'); mask.width=w; mask.height=h;
   const mctx=mask.getContext('2d'); mctx.fillStyle='#fff';
   const r=s*0.43;
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+  // Sous 4 px, une diode ronde ne fait qu'assombrir l'image : pixels pleins.
+  const ronde=s>=4;
+  if(!ronde) mctx.fillRect(0,0,w,h);
+  else for(let y=0;y<H;y++) for(let x=0;x<W;x++){
     mctx.beginPath(); mctx.arc(x*s+s/2, y*s+s/2, r, 0, 6.2832); mctx.fill();
   }
   const bg=document.createElement('canvas'); bg.width=w; bg.height=h;
   const bctx=bg.getContext('2d');
   bctx.fillStyle='#050608'; bctx.fillRect(0,0,w,h);
   bctx.fillStyle='#0d0f14';
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+  if(ronde) for(let y=0;y<H;y++) for(let x=0;x<W;x++){
     bctx.beginPath(); bctx.arc(x*s+s/2, y*s+s/2, r*0.9, 0, 6.2832); bctx.fill();
   }
+  PARTAGE[s]={layer,lctx,mask,bg};
   return {ctx,small,sctx,img,layer,lctx,mask,bg,w,h,s};
 }
 
@@ -530,7 +543,13 @@ const selected=new Set();
 const lire=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
 const ecrire=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
 let dense=lire('wled-affichage')!=='detail';
-const cellule=()=>dense?7:14;
+/* Taille d'une LED a l'ecran : une grande dalle garde des cartes de taille
+   raisonnable avec des LEDs de 1 a 3 px. */
+const GRANDE=W*H>2048, LARGE=W>128;
+const cellule=()=>GRANDE?(dense?(LARGE?1:2):(LARGE?2:3)):(dense?7:14);
+/* La sélection est propre à chaque format : les identifiants se recoupent,
+   mais on ne choisit pas les mêmes animations pour une 32×8 et une 128×64. */
+const CLE_SEL='wled-selection'+(W+'x'+H==='32x8'?'':'-'+W+'x'+H);
 
 /* Catégories injectées au build depuis packs/32x8/categories.json.
    L'affichage suit leur ordre ; une animation non classée finit en fin de
@@ -635,23 +654,29 @@ function refreshDock(){
   $('cnt2').textContent=selected.size;
   $('dock').classList.toggle('on',selected.size>0);
   $('expBtn').disabled=!selected.size;
-  if(!restauration){ ecrire('wled-selection',JSON.stringify([...selected])); majCats(); majPortee(); }
+  if(!restauration){ ecrire(CLE_SEL,JSON.stringify([...selected])); majCats(); majPortee(); }
 }
 let restauration=false;
 
 /* ── boucle d'animation ──
    Les vignettes tournent à 30 images/s, la fiche ouverte à pleine cadence :
    à cette taille l'œil ne voit pas la différence, le processeur si. */
-let playing=true, speed=1, bright=1, last=performance.now(), clock=0;
+let playing=true, speed=1, bright=1, last=performance.now(), clock=0, tour=0;
 function loop(now){
   const raw=clamp((now-last)/1000,0,.05); last=now;
   if(playing){
     clock+=raw*speed;
-    const pas=dense?1/30:1/45;
-    for(const i of insts){
+    const pas=GRANDE?(dense?1/20:1/25):(dense?1/30:1/45);
+    /* Budget de 9 ms par image d'écran : au-delà, les vignettes restantes
+       attendent l'image suivante, en reprenant là où on s'est arrêté. Sur une
+       256×64, 40 vignettes visibles saturaient sinon le processeur. */
+    const debut=performance.now(), n=insts.length;
+    for(let k=0;k<n;k++){
+      const i=insts[(tour+k)%n];
       if(!i.vis) continue;
       const dt=clock-i.lastT;
       if(dt<pas) continue;
+      if(performance.now()-debut>9){ tour=(tour+k)%n; break; }
       i.lastT=clock;
       try{ i.a.render(i.buf,clock,Math.min(dt,.1),i.st,i.opt); blit(i.p,i.buf,bright); }
       catch(err){ if(!i.warned){ console.error('['+i.a.id+']',err); i.warned=true; } }
@@ -905,7 +930,7 @@ function ouvrir(inst){
   };
   majBoutonSel();
   $('mCode').textContent=a.render.toString();
-  modalPanel=makePanel($('mCanvas'),26,DPR);
+  modalPanel=makePanel($('mCanvas'),GRANDE?(LARGE?4:7):26,DPR);
   $('modal').classList.add('on');
   $('mClose').focus();
 }
@@ -928,7 +953,7 @@ appliquerAffichage();
 appliquerGestion();
 /* La sélection est gardée dans ce navigateur d'une visite à l'autre. */
 try{
-  const garde=new Set(JSON.parse(lire('wled-selection')||'[]'));
+  const garde=new Set(JSON.parse(lire(CLE_SEL)||'[]'));
   restauration=true;
   insts.forEach(i=>{ if(garde.has(i.a.id)) basculer(i,true); });
 }catch(e){ /* sélection illisible : on repart de zéro */ }

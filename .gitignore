@@ -2,6 +2,7 @@
 node_modules/
 dist/
 gif/
+gif-*/
 gif-starter/
 
 # Notes privees : IP et acces SSH du Home Assistant
@@ -10,6 +11,8 @@ Claude outputs/
 
 # Etat local du hub quand il tourne hors conteneur
 wled-hub/icones/
+# Logos d'equipes telecharges pendant un match : jamais dans le depot
+wled-hub/logos/
 wled-hub/panels.json
 
 .wrangler/
@@ -25,3 +28,9 @@ __pycache__/
 
 # Selection et configuration du hub lance hors Home Assistant
 wled-hub/selection.json
+
+# Mode de direct (rugby / F1) par dalle, hub lance hors Home Assistant
+wled-hub/live.json
+
+# Atelier de travail des packs (morceaux sources, planches, audits)
+.atelier/
